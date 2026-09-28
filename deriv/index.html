@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en" class="cur-bin">
+<head>
+  <meta charset="utf-8">
+  <script>try{var w=JSON.parse(sessionStorage.getItem('nexus.warp')||'null');if(w&&Date.now()-w.at<10000)document.documentElement.classList.add('warp-in')}catch(e){}</script>
+  <style>html.warp-in{background:#050507}html.warp-in body{visibility:hidden}</style>
+
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Nexus Binary Trader</title>
+  <meta name="theme-color" content="#0a0b0d">
+  <link rel="icon" href="/assets/icon-32.png">
+  <link rel="apple-touch-icon" href="/assets/icon-192.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Titillium+Web:ital,wght@0,400;0,600;0,700;0,900;1,700;1,900&display=swap">
+  <link rel="stylesheet" href="/css/nexus.css">
+  <link rel="stylesheet" href="/css/pitwall.css">
+  <link rel="stylesheet" href="/css/cursors.css">
+  <link rel="stylesheet" href="/css/pilot.css">
+  <link rel="stylesheet" href="/css/live-guard.css?v=20260928">
+</head>
+<body>
+  <div class="app">
+    <aside class="side" id="side">
+      <a class="pill-btn platforms" href="/"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>All platforms</a>
+      <a class="brand" href="/" title="Back to Nexus"><img id="brand-img" src="/assets/logo-demo.webp" alt="Nexus by Prompt Trader — Binary Trader" width="720" height="299"></a>
+      <button class="pill-btn" id="hide-bal" type="button">Hide balances</button>
+      <div class="side-ccy" id="side-ccy"></div>
+      <nav class="nav" id="nav"></nav>
+      <div class="side-foot" id="side-foot"><b>Nexus Binary Trader</b><span>By Prompt Trader · 2026</span><span class="ver">v…</span></div>
+    </aside>
+    <main class="main">
+      <header class="top">
+        <div>
+          <button class="btn sm menu-btn" id="menu-btn" type="button" aria-label="Open menu"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>Menu</button>
+          <div class="eyebrow" id="pg-eyebrow"></div>
+          <h1 id="pg-title">Nexus</h1>
+          <div class="sub" id="pg-sub"></div>
+        </div>
+        <div class="top-right">
+          <div class="kpis">
+            <div class="kpi-mini"><div class="l">Scan quality</div><div class="v" id="h-scan">—</div><div class="s">quality score · not win odds</div></div>
+            <div class="kpi-mini"><div class="l">Session P/L</div><div class="v" id="h-pl">$0.00</div><div class="s" id="h-pl-sub">no session</div></div>
+            <div class="kpi-mini"><div class="l" id="h-date"></div><div class="v clock" id="h-clock">--:--:--</div><div class="s">local time</div></div>
+          </div>
+          <div class="chips" id="h-chips"></div>
+        </div>
+      </header>
+      <div id="banners"></div>
+      <div id="page"></div>
+      <footer class="foot"><span class="mono">NEXUS · BY PROMPT TRADER · <button class="verbadge" id="ver" type="button">v…</button></span><span>Scores are filters, not win probabilities or guarantees. Real trades can lose money. Open contracts continue at Deriv if this tab closes.</span></footer>
+    </main>
+  </div>
+  <div class="mobilebar" id="mobilebar"></div>
+  <div class="toast-wrap" id="toasts"></div>
+  <div id="modal"></div>
+  <script type="module" src="/js/boot.js?v=live-guard-20260928"></script>
+  <script type="module" src="/js/warp.js"></script>
+</body>
+</html>

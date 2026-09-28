@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en" class="cur-cry">
+<head>
+  <meta charset="utf-8">
+  <script>try{var w=JSON.parse(sessionStorage.getItem('nexus.warp')||'null');if(w&&w.t!=='cry'&&Date.now()-w.at<10000)document.documentElement.classList.add('warp-in')}catch(e){}</script>
+  <style>html.warp-in{background:#050507}html.warp-in body{visibility:hidden}</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Nexus Crypto Trader</title><meta name="theme-color" content="#060a14"><link rel="icon" href="/assets/nexus-n-128.webp">
+  <link rel="preload" href="/assets/fonts/Anton-Regular.woff" as="font" type="font/woff" crossorigin><link rel="stylesheet" href="/css/fonts.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="/capital/cap.css">
+  <link rel="stylesheet" href="/crypto/hub.css">
+  <link rel="preload" href="/assets/nexus-n-glow.png" as="image">
+  <link rel="stylesheet" href="/crypto/nx.css">
+  <style>
+    #dock { position: relative; }
+    .cx-in { animation: cxIn .38s cubic-bezier(.2, .8, .2, 1) both; }
+    @keyframes cxIn { from { opacity: 0; transform: translateX(18px); filter: blur(2px); } to { opacity: 1; transform: none; filter: none; } }
+    .cx-in { position: relative; }
+    /* the sweep line moves its gradient, not itself — a moved box would stay beside the panel and widen its scroll area */
+    .cx-in::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; pointer-events: none; background: linear-gradient(90deg, transparent, #19e3cf, #8b5cf6, transparent) no-repeat; background-size: 50% 100%; animation: cxLine .6s ease-out forwards; }
+    @keyframes cxLine { from { background-position: -100% 0; } to { background-position: 200% 0; opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { .cx-in, .cx-in::before { animation: none !important; } }
+    .pinbox .input { font: 700 22px var(--mono); letter-spacing: .4em; text-align: center; }
+  </style>
+  <link rel="stylesheet" href="/css/cursors.css">
+  <link rel="stylesheet" href="/css/pilot.css">
+  <link rel="stylesheet" href="/css/live-guard.css?v=20260928">
+</head>
+<body class="nx">
+  <div id="nxload" class="nxload" role="status" aria-live="polite">
+    <div class="nl-grid" aria-hidden="true"></div><div class="nl-wave" aria-hidden="true"></div>
+    <div class="nl-stage">
+      <div class="nl-orbit" aria-hidden="true"><i class="o1"></i><i class="o2"></i><i class="o3"></i><b class="s1"></b><b class="s2"></b><b class="s3"></b><b class="s4"></b></div>
+      <div class="nl-logo"><img src="/assets/nexus-n-glow.png" alt="" decoding="sync"></div>
+      <div class="nl-card c1" data-step="0"><span class="ni"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></svg></span><div><b>Initializing</b><span>Core systems</span></div><i></i></div>
+      <div class="nl-card c2" data-step="1"><span class="ni"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20v-6M10 20V9M15 20v-9M20 20V5"/></svg></span><div><b>Scanning markets</b><span id="nl-scan">Analyzing pairs</span></div><i></i></div>
+      <div class="nl-card c3" data-step="2"><span class="ni"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4a3 3 0 0 0-3 3v.5A3 3 0 0 0 4 10v1a3 3 0 0 0 1.5 2.6V15a3 3 0 0 0 3 3H9M15 4a3 3 0 0 1 3 3v.5a3 3 0 0 1 2 2.5v1a3 3 0 0 1-1.5 2.6V15a3 3 0 0 1-3 3H15M9 4h6M9 20h6M12 4v16"/></svg></span><div><b>Syncing AI models</b><span id="nl-ai">Nexus + Jev</span></div><i></i></div>
+      <div class="nl-card c4" data-step="3"><span class="ni"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3 5 14h6l-1 7 8-11h-6l1-7z"/></svg></span><div><b>Preparing execution</b><span>Risk checks &amp; limits</span></div><i></i></div>
+    </div>
+    <div class="nl-name"><b>NEXUS</b><span>CRYPTO TRADER</span></div>
+    <div class="nl-bar"><div class="nl-track"><i id="nl-fill"></i></div><span id="nl-pct">0%</span></div>
+    <ol class="nl-steps"><li data-step="0"><i></i><b>Initializing</b><span>Core systems</span></li><li data-step="1"><i></i><b>Scanning markets</b><span id="nl-scan2">Loading pairs</span></li><li data-step="2"><i></i><b>Syncing AI models</b><span>Nexus trend + Jev</span></li><li data-step="3"><i></i><b>Preparing execution</b><span>Finalizing strategies</span></li></ol>
+  </div>
+
+  <header class="x-top">
+    <a class="x-brand" href="/" title="All platforms"><img src="/assets/nexus-n-128.webp" alt=""><span><b>NEXUS</b><small>CRYPTO TRADER</small></span></a>
+    <nav class="x-nav" id="xnav" aria-label="Sections">
+      <button class="on" data-view="trading" type="button"><svg class="nav-ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l5-5 4 3 8-9"/><path d="M3 21h18"/></svg><span>Trading</span></button><button data-view="markets" type="button"><svg class="nav-ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Markets</span></button><div class="plt-fabwrap x-fabw" id="pfab"></div><button data-view="ai" type="button"><svg class="nav-ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg><span>AI Analysis</span></button><button data-view="strategy" type="button"><svg class="nav-ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V9M10 19V5M16 19v-6M22 19H2"/></svg><span>Strategy</span></button><button data-view="portfolio" type="button"><svg class="nav-ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg><span>Portfolio</span></button><button data-view="settings" type="button"><svg class="nav-ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.2 14H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3.1V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></button><button class="x-eng" data-pilot="open" type="button"><svg class="nav-ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Engine</span></button><span class="ink" id="navink" aria-hidden="true"></span>
+    </nav>
+    <div class="x-find"><span aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg></span><input id="coinq" type="search" placeholder="Search markets, pairs, or assets…" autocomplete="off" spellcheck="false"><div class="x-results" id="findres" hidden></div></div>
+    <div class="env" id="env"></div>
+    <button class="x-ib" id="bell" type="button" aria-label="Notifications"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"/></svg><i id="belldot" hidden></i></button>
+    <div class="x-pop" id="bellpop" hidden></div>
+    <button class="x-ib x-av" id="acct" type="button" aria-label="Account"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></button>
+    <div class="x-pop" id="acctpop" hidden></div>
+    <div class="x-stats" id="metrics"></div>
+    <span id="ccy" class="x-ccy"></span>
+    <button class="x-ib x-ckb" data-pilot="cockpit" type="button" aria-label="Cockpit" title="Floating cockpit"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1" fill="currentColor"/></svg></button>
+    <span id="xgo" class="x-go-slot"></span>
+    <button class="x-ib x-engb" data-pilot="open" type="button" aria-label="Engine" title="Engine: start, pause, stop, AI and key settings"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+    <button class="kill" id="kill" type="button" title="Cancel orders, close the position, switch to Signals"><i aria-hidden="true"></i>Kill</button>
+  </header>
+  <div id="banner"></div>
+
+  <main class="x-desk" id="desk">
+    <aside class="x-watch x-card">
+      <div class="x-h"><h3>Watchlist</h3><span class="x-sub" id="wcount"></span></div>
+      <div class="x-wtabs" id="wtabs"><button data-wcat="all" class="on" type="button">All</button><button data-wcat="top" type="button">Top</button><button data-wcat="l1" type="button">Layer 1</button><button data-wcat="defi" type="button">DeFi</button><button data-wcat="meme" type="button">Meme</button><button data-wcat="fav" type="button" aria-label="Favourites">★</button></div>
+      <div class="x-wcols"><span>#</span><span>Coin</span><span>Price</span><span>24h %</span><span></span></div>
+      <div id="ranking" class="x-wlist"></div>
+      <p class="x-note" id="wnote"></p>
+    </aside>
+
+    <section class="x-center">
+      <div class="x-card x-mk" id="mhead"></div>
+      <div class="x-card x-chart chart-wrap">
+        <div class="x-tools">
+          <div class="x-tfs" id="tfs"></div>
+          <span class="x-sep"></span>
+          <button class="x-tb" data-cmode="candles" type="button" title="Candles" aria-label="Candles"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3M8 16v5M16 3v5M16 17v4"/><rect x="5.5" y="6" width="5" height="10" rx="1"/><rect x="13.5" y="8" width="5" height="9" rx="1"/></svg></button>
+          <button class="x-tb" data-cmode="line" type="button" title="Line" aria-label="Line"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-5 4 3 8-9"/></svg></button>
+          <div class="x-menu"><button class="x-tb wide" data-do="indmenu" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-5 4 3 8-9"/><path d="M3 21h18"/></svg><span>Indicators</span></button><div class="x-dd" id="inddd" hidden></div></div>
+          <button class="x-tb nxl" data-nxlines type="button" title="Nexus lines — what Nexus is reading" aria-label="Nexus lines"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5-6 4 3 5-7 4 4"/><circle cx="8" cy="11" r="1.4"/><circle cx="17" cy="7" r="1.4"/></svg><span>Nexus lines</span></button>
+          <span class="x-grow"></span>
+          <button class="x-tb" data-do="snap" type="button" title="Save a picture of the chart" aria-label="Save chart picture"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
+          <button class="x-tb" data-do="chartfull" type="button" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+        </div>
+        <div class="legend" id="legend"></div>
+        <div class="cv"><canvas id="chart"></canvas></div>
+      </div>
+      <div class="x-card x-dock">
+        <div class="x-dtabs" id="dtabs"><button data-dt="position" class="on" type="button">Positions</button><button data-dt="orders" type="button">Open orders</button><button data-dt="trades" type="button">Trade history</button><button data-dt="jev" type="button">Jev scoreboard</button><button data-dt="activity" type="button">Activity</button><span class="x-grow"></span><button class="x-closeall" data-do="close" type="button">Close all</button><span class="ink" id="dink" aria-hidden="true"></span></div>
+        <div id="dock" class="dock-body"></div>
+      </div>
+    </section>
+
+    <aside class="x-ai x-card">
+      <div class="x-aitabs"><button data-ai="analysis" class="on" type="button">AI Analysis</button><button data-ai="signals" type="button">Signals</button><label class="x-auto" title="On: Nexus places trades itself. Off: signals only."><span>Auto Trade</span><input type="checkbox" id="autotog"><i></i></label></div>
+      <div id="aipanel"></div>
+    </aside>
+  </main>
+  <section class="x-page" id="page" hidden></section>
+
+  <footer class="x-ticker"><span class="x-live"><i></i>Live Markets</span><div class="x-tape"><div class="x-tape-in" id="tape"></div></div><span class="x-net" id="net"><i></i>Network</span><span class="x-clock" id="clock"></span><button class="ver" id="ver" type="button">v…</button></footer>
+  <div id="toasts" class="toasts"></div>
+  <script type="module" src="/crypto/js/boot.js?v=live-guard-20260928"></script>
+  <script type="module" src="/js/warp.js"></script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+// Local development server: serves the static site and runs /api functions like Vercel does.
+// Usage: NEXUS_SESSION_SECRET=some-long-secret node tools/devserver.mjs  → http://localhost:3000
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = Number(process.env.PORT || 3000);
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.mp3': 'audio/mpeg', '.woff': 'font/woff', '.bin': 'application/octet-stream' };
+
+function vercelRes(res) {
+  res.status = (c) => { res.statusCode = c; return res; };
+  res.json = (o) => { if (!res.getHeader('Content-Type')) res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(o)); return res; };
+  return res;
+}
+
+export function createServer() {
+  return http.createServer(async (req, res) => {
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    if (url.pathname.startsWith('/api/')) {
+      const file = path.join(root, url.pathname + '.js');
+      if (!file.startsWith(path.join(root, 'api')) || !fs.existsSync(file) || url.pathname.includes('/_lib/')) { res.statusCode = 404; return res.end('{"error":"Not found"}'); }
+      let raw = '';
+      for await (const chunk of req) raw += chunk;
+      req.body = raw && (req.headers['content-type'] || '').includes('json') ? JSON.parse(raw) : raw;
+      req.query = Object.fromEntries(url.searchParams);
+      try {
+        const mod = await import(pathToFileURL(file).href);
+        const { gate } = await import(pathToFileURL(path.join(root, 'api/_lib/account.js')).href);
+        const vr = vercelRes(res);
+        if (await gate(url.pathname.replace(/^\/api\//, '').replace(/\/$/, ''), req, vr)) await mod.default(req, vr);
+      } catch (e) { res.statusCode = 500; res.end(JSON.stringify({ error: e.message })); }
+      return;
+    }
+    let p = decodeURIComponent(url.pathname);
+    if (p.endsWith('/')) p += 'index.html';
+    const file = path.join(root, p);
+    if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+      res.statusCode = 404; return res.end('Not found');
+    }
+    res.setHeader('Content-Type', TYPES[path.extname(file)] || 'application/octet-stream');
+    fs.createReadStream(file).pipe(res);
+  });
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  createServer().listen(PORT, () => console.log(`Nexus dev server on http://localhost:${PORT}`));
+}

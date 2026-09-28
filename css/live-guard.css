@@ -1,0 +1,7 @@
+.nx-live-guard { display: none; }
+@media (pointer: coarse) and (max-width: 1100px) {
+  .nx-live-guard { position: fixed; right: 12px; bottom: calc(78px + env(safe-area-inset-bottom, 0px)); z-index: 61; display: inline-flex; align-items: center; justify-content: center; min-height: 34px; padding: 7px 11px; border-radius: 8px; border: 1px solid rgba(84, 210, 167, .5); background: #15241f; color: #a9eed6; box-shadow: 0 4px 18px rgba(0,0,0,.35); font: 600 11px/1.2 Inter, system-ui, sans-serif; cursor: pointer; }
+  .nx-live-guard[data-state="waiting"] { border-color: #b18b43; background: #282216; color: #f5d596; }
+  .nx-live-guard[data-state="off"], .nx-live-guard[data-state="unavailable"] { border-color: #5b6571; background: #1a1e25; color: #aab3bf; }
+  .nx-live-guard:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+}

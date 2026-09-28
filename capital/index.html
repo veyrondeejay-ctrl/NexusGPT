@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en" class="cur-cfd">
+<head>
+  <meta charset="utf-8">
+  <script>try{var w=JSON.parse(sessionStorage.getItem('nexus.warp')||'null');if(w&&Date.now()-w.at<10000)document.documentElement.classList.add('warp-in')}catch(e){}</script>
+  <style>html.warp-in{background:#050507}html.warp-in body{visibility:hidden}</style>
+
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Nexus CFDs Trader</title>
+  <meta name="theme-color" content="#0b0c0f">
+  <link rel="icon" href="/assets/icon-32.png">
+  <link rel="preload" href="/assets/fonts/Anton-Regular.woff" as="font" type="font/woff" crossorigin><link rel="stylesheet" href="/css/fonts.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="/capital/cap.css?v=cfds-scalp-20260928">
+  <link rel="stylesheet" href="/capital/jet.css?v=cfds-chart-20260928">
+  <link rel="stylesheet" href="/css/cursors.css">
+  <link rel="stylesheet" href="/css/pilot.css?v=cfds-trio-20260928">
+  <link rel="stylesheet" href="/css/live-guard.css?v=20260928">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" title="Back to platforms" aria-label="Nexus CFDs Trader, back to platforms"><img src="/assets/engine-icon.webp" alt=""><span class="brand-wordmark"><b>NEXUS</b><em>CFDs <strong>TRADER</strong></em></span></a>
+    <div class="env" id="env"></div>
+    <select class="acct" id="display-ccy" aria-label="Display currency"><option value="USD">USD</option><option value="KES">KES</option></select>
+    <div class="metrics" id="metrics"></div>
+    <div class="seg auto" id="auto" role="group" aria-label="Automation mode">
+      <button data-auto="signals" type="button">Signals</button><button data-auto="confirm" type="button">Confirm</button><button data-auto="auto" type="button">Auto</button>
+    </div>
+    <button class="aibtn" id="ai" type="button" title="AI reviewer">AI Off</button>
+    <button class="turbo" id="turbo" type="button" title="Turbo AI"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="4"/><path d="M9 10.5h.01M15 10.5h.01M9 14.5c1.8 1.5 4.2 1.5 6 0M12 2v3M2 12h3M19 12h3"/></svg><span>Turbo AI</span></button>
+    <button class="aibtn pl-open" data-pilot="open" type="button" title="Trader Settings: start, pause, stop, AI and keys"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="currentColor"/></svg>Trader Settings</button>
+    <button class="aibtn pl-ck" data-pilot="cockpit" type="button" title="Floating cockpit" aria-label="Cockpit"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1" fill="currentColor"/></svg></button>
+    <div class="status" id="status"></div>
+    <button class="ver" id="ver" type="button" title="Version and build">v…</button>
+  </header>
+  <div id="banner"></div>
+  <nav class="cap-views" aria-label="Capital views">
+    <button type="button" data-view="trade" class="on">Trading chart</button>
+    <button type="button" data-view="open">Open charts <span id="open-count">0</span></button>
+    <button type="button" data-view="stats">Nexus stats</button>
+    <span class="follow-status" id="follow-status"></span>
+    <button type="button" class="follow-toggle on" id="follow-toggle" data-follow="toggle" aria-pressed="true">Auto-follow on</button>
+  </nav>
+  <main class="desk" id="desk">
+    <aside class="watch card" id="nav-markets">
+      <div class="watch-head"><span>Markets</span>
+        <label class="search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><input id="wsearch" placeholder="Search markets…" aria-label="Filter markets" autocomplete="off"></label>
+        <button class="viewall" id="wall" type="button">View all <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 5 5 5-5 5"/></svg></button>
+      </div>
+      <div class="chips" id="wcats" role="group" aria-label="Market type">
+        <button data-wcat="" class="on" type="button">All</button><button data-wcat="CRYPTO" type="button">Crypto</button><button data-wcat="FOREX" type="button">Forex</button><button data-wcat="INDICES" type="button">Indices</button><button data-wcat="COMMODITIES" type="button">Commodities</button>
+      </div>
+      <div class="watch-cols"><span>Market</span><span>Sell</span><span>Buy</span><span>Chg</span></div>
+      <div id="watchlist" class="watch-list"></div>
+    </aside>
+    <section class="center" id="nav-trade">
+      <div class="mhead card" id="mhead"></div>
+      <div class="chart-wrap card" id="chart-wrap">
+        <div class="chart-tools"><div class="tfbar" id="tfbar"></div><div class="chart-zoom" role="group" aria-label="Chart zoom"><button data-zoom="out" type="button" aria-label="Zoom out" title="Zoom out">−</button><button data-zoom="reset" type="button" aria-label="Reset zoom" title="Reset zoom"><span id="zoom-label">1×</span></button><button data-zoom="in" type="button" aria-label="Zoom in" title="Zoom in">+</button></div><div class="legend" id="legend"></div></div>
+        <div class="chart-box"><canvas id="chart" aria-label="Live price chart with Nexus and recorded AI decisions. Scroll over chart to zoom."></canvas></div>
+        <div class="analysis-key" aria-label="Chart analysis colors"><span style="--key:#34d399">Nexus</span><span style="--key:#f59e0b">Jev</span><span style="--key:#38bdf8">Groq</span><span style="--key:#ab8cff" id="gemini-key">Gemini AI</span><small>Scroll over chart to zoom</small></div>
+      </div>
+      <div class="scanbar card">
+        <span class="scan-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/></svg></span>
+        <div class="prime" id="prime"></div>
+        <div class="scan-at" id="scanat" hidden><span>Last scan<b id="scanago"></b></span><i class="live" aria-hidden="true"></i></div>
+      </div>
+    </section>
+    <aside class="side card" id="nav-signals">
+      <div class="tabs" id="stabs"><button data-st="shots" class="on" type="button">Nexus Shots</button><button data-st="ticket" type="button">Trade ticket</button><i class="ink" aria-hidden="true"></i></div>
+      <div id="side" class="side-body"></div>
+    </aside>
+    <section class="dock card" id="nav-dock">
+      <div class="tabs" id="dtabs">
+        <button data-dt="positions" class="on" type="button">Positions</button><button data-dt="history" type="button">History</button><button data-dt="telemetry" type="button">Telemetry</button>
+        <button data-dt="health" type="button">Strategy Health</button><button data-dt="activity" type="button">Activity</button><button data-dt="settings" type="button">Settings</button><i class="ink" aria-hidden="true"></i>
+      </div>
+      <div id="dock" class="dock-body"></div>
+    </section>
+  </main>
+  <section class="cap-page" id="open-page" aria-label="Open trade charts" hidden>
+    <div class="cap-page-head"><div><h1>Open trade charts</h1><p>Each chart tracks a broker-confirmed open position and disappears after it closes.</p></div><span id="open-summary"></span></div>
+    <div class="open-grid" id="open-cards"></div>
+  </section>
+  <section class="cap-page" id="stats-page" aria-label="Nexus trading stats" hidden>
+    <div class="cap-page-head"><div><h1>Nexus stats</h1><p>Capital.com account activity recorded by Nexus on this device.</p></div><button type="button" class="btn" data-csv="stats">Download CSV</button></div>
+    <div id="stats-content"></div>
+  </section>
+  <nav class="bnav" id="bnav" aria-label="Sections">
+    <button data-nav="trade" class="on" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19v-6M12 19V6M18 19v-9"/></svg><span>Trade</span></button>
+    <button data-nav="markets" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 4.5 4.5"/></svg><span>Markets</span></button>
+    <div class="plt-fabwrap" id="pfab"></div>
+    <button data-nav="signals" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/></svg><span>Signals</span></button>
+    <button data-pilot="open" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Trader Settings</span></button>
+  </nav>
+  <div id="login"></div>
+  <div id="toasts" class="toasts"></div>
+  <script type="module" src="/capital/js/boot.js?v=live-guard-20260928"></script>
+  <script type="module" src="/js/warp.js"></script>
+</body>
+</html>

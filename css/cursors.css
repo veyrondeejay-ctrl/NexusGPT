@@ -1,0 +1,21 @@
+/* Custom cursors — one per trader, only for a mouse or trackpad (phones and tablets keep touch).
+   Text fields keep the text cursor; disabled controls keep "not-allowed". */
+@media (hover: hover) and (pointer: fine) {
+  html.cur-home, html.cur-home * { cursor: url(/assets/cursors/home.svg) 5 3, auto; }
+  html.cur-home :is(a, button, [role="button"], select, summary, label, .tr, [data-a], [data-do], [data-act]) { cursor: url(/assets/cursors/home-hand.svg) 16 16, pointer; }
+  html.cur-bin, html.cur-bin * { cursor: url(/assets/cursors/binary.svg) 5 3, auto; }
+  html.cur-bin :is(a, button, [role="button"], select, summary, label, [data-act], [data-do], [data-tab], [data-k], .switch) { cursor: url(/assets/cursors/binary-hand.svg) 16 16, pointer; }
+  html.cur-cfd, html.cur-cfd * { cursor: url(/assets/cursors/cfds.svg) 5 3, auto; }
+  html.cur-cfd :is(a, button, select, label, .wrow, [data-epic]) { cursor: url(/assets/cursors/cfds-hand.svg) 16 16, pointer; }
+  html.cur-cfd #chart { cursor: crosshair; }
+  html.cur-cry, html.cur-cry * { cursor: url(/assets/cursors/crypto.svg) 5 3, auto; }
+  html.cur-cry :is(a, button, select, label) { cursor: url(/assets/cursors/crypto-hand.svg) 16 16, pointer; }
+  html[class*="cur-"] :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, [contenteditable="true"]) { cursor: text; }
+  html[class*="cur-"] :is(button:disabled, [disabled], [aria-disabled="true"]) { cursor: not-allowed; }
+  /* Home page: a soft ring trails the pointer and swells over anything you can click */
+  .cur-ring { position: fixed; left: 0; top: 0; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 1px solid rgba(234, 240, 248, .45); pointer-events: none; z-index: 9999; transition: width .25s, height .25s, margin .25s, border-color .25s, background .25s, opacity .3s; opacity: 0; }
+  .cur-ring.on { opacity: 1; }
+  .cur-ring.big { width: 58px; height: 58px; margin: -29px 0 0 -29px; border-color: var(--ring, #00d2be); background: color-mix(in srgb, var(--ring, #00d2be) 8%, transparent); }
+  .cur-ring.down { width: 26px; height: 26px; margin: -13px 0 0 -13px; }
+}
+@media (prefers-reduced-motion: reduce) { .cur-ring { display: none; } }

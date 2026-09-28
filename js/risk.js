@@ -1,0 +1,115 @@
+// Session risk manager — pure functions, unit tested.
+import { ceil2, round2 } from './stats.js';
+
+export const STOP_LABEL = {
+  target: 'Profit target reached',
+  stop_loss: 'Stop loss reached',
+  profit_lock: 'Trailing profit lock — profit protected',
+  loss_streak: 'Loss streak limit reached',
+  max_trades: 'Session trade limit reached',
+  manual: 'Stopped by you',
+  kill: 'Kill switch',
+  room: 'No room left before stop loss',
+  disconnected: 'Connection lost',
+  foreign: 'Another device or bot traded on this account',
+  signed_out: 'Signed out',
+  account_switch: 'Account switched',
+};
+
+export function createRiskState() {
+  return {
+    sessionPL: 0, peak: 0, probationNet: 0, turboNet: 0, placed: 0, settled: 0, wins: 0, losses: 0,
+    lossStreak: 0, recoveryLoss: 0, recoveryStep: 0, openStakes: 0, stopped: null,
+  };
+}
+
+export function roomToStop(settings, rs) {
+  return round2(settings.stopLoss + rs.sessionPL - rs.openStakes);
+}
+
+// Stake for the next entry. profitRatio = payout/stake - 1 of the contract being bought.
+export function nextStake(settings, rs, { profitRatio, isBurst = false, openCount = 0 } = {}) {
+  const base = settings.stake;
+  if (isBurst || !settings.recoveryEnabled || rs.recoveryLoss <= 0) return { stake: base, step: 0 };
+  if (openCount > 0) return { stake: base, step: 0, note: 'recovery waits for open contracts' };
+  if (rs.recoveryStep >= settings.recoveryMaxSteps) return { stake: base, step: 0, resetRecovery: true, note: 'recovery step cap reached' };
+  let stake;
+  if (settings.recoveryMode === 'multiplier') {
+    stake = base * Math.pow(settings.recoveryMultiplier, rs.recoveryStep + 1);
+  } else {
+    const pr = Math.max(profitRatio || 0.95, 0.01);
+    stake = (rs.recoveryLoss + base * pr) / pr;
+  }
+  return { stake: Math.max(base, ceil2(stake)), step: rs.recoveryStep + 1 };
+}
+
+export function checkEntry(settings, rs, stake, openCount) {
+  if (rs.stopped) return { ok: false, reason: 'session_stopped' };
+  if (openCount >= settings.maxConcurrent) return { ok: false, reason: 'slots_full' };
+  if (rs.placed >= settings.maxTradesPerSession) return { ok: false, reason: 'max_trades' };
+  if (stake > roomToStop(settings, rs) + 1e-9) return { ok: false, reason: 'stop_loss_room' };
+  return { ok: true };
+}
+
+export function applyEntry(rs, stake) {
+  rs.placed += 1;
+  rs.openStakes = round2(rs.openStakes + stake);
+  return rs;
+}
+
+// Apply a settled contract; returns stop reason or null.
+export function applySettlement(settings, rs, { profit, stake, recoveryStep = 0 }) {
+  rs.openStakes = Math.max(0, round2(rs.openStakes - stake));
+  rs.settled += 1;
+  rs.sessionPL = round2(rs.sessionPL + profit);
+  rs.peak = Math.max(rs.peak, rs.sessionPL);
+  if (profit > 0) {
+    rs.wins += 1;
+    rs.lossStreak = 0;
+    if (rs.recoveryLoss > 0) {
+      rs.recoveryLoss = round2(Math.max(0, rs.recoveryLoss - profit));
+      if (rs.recoveryLoss <= 0.005) { rs.recoveryLoss = 0; rs.recoveryStep = 0; }
+    }
+  } else {
+    rs.losses += 1;
+    rs.lossStreak += 1;
+    if (settings.recoveryEnabled) {
+      rs.recoveryLoss = round2(rs.recoveryLoss - profit);
+      if (recoveryStep > 0) rs.recoveryStep = recoveryStep;
+    }
+  }
+  let stop = null;
+  if (rs.sessionPL >= settings.takeProfit) stop = 'target';
+  else if (rs.sessionPL <= -settings.stopLoss) stop = 'stop_loss';
+  else if (settings.profitLock && rs.peak >= settings.trailStart && rs.sessionPL < rs.peak && rs.sessionPL <= trailFloor(settings, rs)) stop = 'profit_lock';
+  else if (rs.lossStreak >= settings.lossStreakStop) stop = 'loss_streak';
+  if (stop && !rs.stopped) rs.stopped = stop;
+  return stop;
+}
+
+// Worst-case recovery ladder: how many consecutive losses fit before the stop loss.
+export function recoveryLadder(settings, profitRatio = 0.95) {
+  const rows = [];
+  const rs = createRiskState();
+  let cumulative = 0;
+  let stake = settings.stake;
+  let step = 0;
+  for (let i = 0; i < 12; i++) {
+    cumulative = round2(cumulative + stake);
+    rows.push({ step, stake: round2(stake), cumulative, fits: cumulative <= settings.stopLoss + 1e-9 });
+    if (!settings.recoveryEnabled) { stake = settings.stake; step = 0; if (i >= 5) break; continue; }
+    rs.recoveryLoss = cumulative;
+    rs.recoveryStep = step;
+    const n = nextStake(settings, rs, { profitRatio });
+    if (n.resetRecovery) { stake = settings.stake; step = 0; cumulative = cumulative; }
+    else { stake = n.stake; step = n.step; }
+  }
+  const lossesBeforeStop = rows.filter((r) => r.fits).length;
+  return { rows, lossesBeforeStop };
+}
+
+// Trailing profit lock floor: a rising share of the session's best profit.
+export function trailFloor(settings, rs) {
+  if (!settings.profitLock || rs.peak < settings.trailStart) return null;
+  return round2(rs.peak * settings.trailKeepPct / 100);
+}

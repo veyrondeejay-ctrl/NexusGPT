@@ -1,0 +1,5 @@
+/* Anton (SIL Open Font License, see /assets/fonts/Anton-OFL.txt) — served from Nexus itself so the display type
+   never depends on Google Fonts loading. */
+@font-face { font-family: 'Anton'; src: url('/assets/fonts/Anton-Regular.woff') format('woff'); font-weight: 400; font-style: normal; font-display: swap; }
+/* The NEXUS wordmark: Zen Dots (SIL Open Font License, assets/fonts/ZenDots-OFL.txt), cut down to just these letters. */
+@font-face { font-family: 'NexusMark'; src: url('/assets/fonts/ZenDots-Nexus.woff') format('woff'); font-weight: 400; font-style: normal; font-display: block; }

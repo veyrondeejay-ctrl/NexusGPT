@@ -1,0 +1,23 @@
+# Nexus on Netlify (free plan) — the whole platform, no other host needed.
+#   • Static site      → dist/ (built by tools/netlify-build.mjs)
+#   • /api/*           → one Netlify Function: netlify/functions/api.mjs
+#   • /api/crypto/proxy → Netlify Edge Function (runs near you, not in the US, because Bybit blocks US servers)
+# Set your keys in Netlify → Site configuration → Environment variables (see README). Never commit them.
+
+[build]
+  command = "node tools/netlify-build.mjs"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  node_bundler = "esbuild"
+  directory = "netlify/functions"
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "same-origin"
+    X-Frame-Options = "DENY"
