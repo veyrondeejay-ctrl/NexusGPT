@@ -2,54 +2,174 @@
 const DB_NAME = location.pathname.startsWith('/capital') ? 'nexus-capital' : location.pathname.startsWith('/crypto') ? 'nexus-crypto' : 'nexus';
 const DB_VER = 1;
 import { shared } from './shared.js';
+
 let dbp = null;
+let activeDb = null;
+
+function clearCachedDb(db = null) {
+  if (db && activeDb && db !== activeDb) return;
+  const current = activeDb;
+  activeDb = null;
+  dbp = null;
+  if (current) {
+    try { current.close(); } catch { /* already closed */ }
+  }
+}
+
+function attachLifecycleHandlers(db) {
+  db.onversionchange = () => clearCachedDb(db);
+  // Some browsers fire "close" when the connection is closed unexpectedly.
+  db.onclose = () => {
+    if (activeDb === db) {
+      activeDb = null;
+      dbp = null;
+    }
+  };
+}
 
 function open() {
+  if (activeDb) return Promise.resolve(activeDb);
   if (dbp) return dbp;
+  if (!('indexedDB' in window)) return Promise.resolve(null);
+
   dbp = new Promise((resolve) => {
-    if (!('indexedDB' in window)) return resolve(null);
-    const r = indexedDB.open(DB_NAME, DB_VER);
-    r.onupgradeneeded = () => {
-      const db = r.result;
+    let request;
+    try {
+      request = indexedDB.open(DB_NAME, DB_VER);
+    } catch {
+      dbp = null;
+      resolve(null);
+      return;
+    }
+
+    request.onupgradeneeded = () => {
+      const db = request.result;
       if (!db.objectStoreNames.contains('trades')) db.createObjectStore('trades', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
     };
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => resolve(null);
+
+    request.onsuccess = () => {
+      const db = request.result;
+      activeDb = db;
+      attachLifecycleHandlers(db);
+      resolve(db);
+    };
+
+    request.onerror = () => {
+      activeDb = null;
+      dbp = null;
+      resolve(null);
+    };
   });
+
   return dbp;
 }
 
-function tx(store, mode, fn) {
-  return open().then((db) => new Promise((resolve, reject) => {
-    if (!db) return resolve(fn(null));
-    const t = db.transaction(store, mode);
-    const s = t.objectStore(store);
+function runTransaction(db, store, mode, fn) {
+  return new Promise((resolve, reject) => {
+    let t;
+    let s;
     let result;
-    Promise.resolve(fn(s)).then((r) => { result = r; });
-    t.oncomplete = () => resolve(result);
-    t.onerror = () => reject(t.error);
-  }));
+    let fnSettled = false;
+    let settled = false;
+
+    const rejectOnce = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err || new Error('IndexedDB transaction failed'));
+    };
+
+    try {
+      t = db.transaction(store, mode);
+      s = t.objectStore(store);
+    } catch (err) {
+      rejectOnce(err);
+      return;
+    }
+
+    Promise.resolve()
+      .then(() => fn(s))
+      .then((value) => {
+        result = value;
+        fnSettled = true;
+      })
+      .catch((err) => {
+        try { t.abort(); } catch { /* transaction may already be inactive */ }
+        rejectOnce(err);
+      });
+
+    t.oncomplete = () => {
+      if (settled) return;
+      settled = true;
+      // Request success callbacks run before transaction completion, so result is normally ready here.
+      resolve(fnSettled ? result : undefined);
+    };
+    t.onerror = () => rejectOnce(t.error);
+    t.onabort = () => rejectOnce(t.error || new DOMException('IndexedDB transaction aborted', 'AbortError'));
+  });
 }
 
-const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+function isConnectionError(err) {
+  const name = String(err?.name || '');
+  const message = String(err?.message || '').toLowerCase();
+  return name === 'InvalidStateError'
+    || name === 'AbortError'
+    || message.includes('database connection is closing')
+    || message.includes('database connection is closed')
+    || message.includes('connection is closing')
+    || message.includes('connection is closed');
+}
+
+async function tx(store, mode, fn, attempt = 0) {
+  const db = await open();
+  if (!db) return fn(null);
+
+  try {
+    return await runTransaction(db, store, mode, fn);
+  } catch (err) {
+    if (!isConnectionError(err)) throw err;
+
+    clearCachedDb(db);
+
+    if (attempt < 1) {
+      return tx(store, mode, fn, attempt + 1);
+    }
+
+    // Storage problems must never stop the trading loop. Use the existing localStorage path
+    // after a failed reconnect so reads/writes can continue until IndexedDB becomes available again.
+    return fn(null);
+  }
+}
+
+const req = (r) => new Promise((res, rej) => {
+  r.onsuccess = () => res(r.result);
+  r.onerror = () => rej(r.error);
+});
 
 export const db = {
   async putTrade(trade) {
     const result = await tx('trades', 'readwrite', (s) => {
-      if (!s) { const all = lsGet('nexus.trades', {}); all[trade.id] = trade; lsSet('nexus.trades', all); return; }
+      if (!s) {
+        const all = lsGet('nexus.trades', {});
+        all[trade.id] = trade;
+        lsSet('nexus.trades', all);
+        return;
+      }
       s.put(trade);
     });
     // A broker fill must never wait on the shared ledger; failures are retried by the next sync.
     shared.publish(trade).catch(() => {});
     return result;
   },
+
   async allTrades() {
     const local = await tx('trades', 'readonly', (s) => (s ? req(s.getAll()) : Object.values(lsGet('nexus.trades', {}))));
     if (!shared.scope) return local;
     try {
       const remote = await shared.trades();
-      const own = local.filter(t => shared.scope.platform === 'binary' ? String(t.account_id) === shared.scope.account && t.account_type === shared.scope.environment : shared.scope.platform === 'capital' ? String(t.accountId) === shared.scope.account && t.env === shared.scope.environment : String(t.accountId) === shared.scope.account && t.env === shared.scope.environment);
+      const own = local.filter(t => shared.scope.platform === 'binary'
+        ? String(t.account_id) === shared.scope.account && t.account_type === shared.scope.environment
+        : String(t.accountId) === shared.scope.account && t.env === shared.scope.environment);
       for (const t of own) if (!remote.some(r => r.id === t.id)) shared.publish(t).catch(() => {});
       const all = new Map(own.map(t => [t.id, t]));
       for (const t of remote) {
@@ -60,25 +180,51 @@ export const db = {
           continue;
         }
         all.set(t.id, t);
-        await tx('trades', 'readwrite', s => s ? s.put(t) : lsSet('nexus.trades', { ...lsGet('nexus.trades', {}), [t.id]: t }));
+        await tx('trades', 'readwrite', (s) => {
+          if (s) return s.put(t);
+          return lsSet('nexus.trades', { ...lsGet('nexus.trades', {}), [t.id]: t });
+        });
       }
       return [...all.values()];
-    } catch { return local; }
+    } catch {
+      return local;
+    }
   },
+
   async deleteTrades(ids) {
     return tx('trades', 'readwrite', (s) => {
-      if (!s) { const all = lsGet('nexus.trades', {}); ids.forEach((id) => delete all[id]); lsSet('nexus.trades', all); return; }
+      if (!s) {
+        const all = lsGet('nexus.trades', {});
+        ids.forEach((id) => delete all[id]);
+        lsSet('nexus.trades', all);
+        return;
+      }
       ids.forEach((id) => s.delete(id));
     });
   },
+
   async get(key, fallback = null) {
     const v = await tx('kv', 'readonly', (s) => (s ? req(s.get(key)) : lsGet(`nexus.kv.${key}`, undefined)));
     return v === undefined ? fallback : v;
   },
+
   async set(key, value) {
-    return tx('kv', 'readwrite', (s) => { if (!s) return lsSet(`nexus.kv.${key}`, value); s.put(value, key); });
+    return tx('kv', 'readwrite', (s) => {
+      if (!s) return lsSet(`nexus.kv.${key}`, value);
+      s.put(value, key);
+    });
   },
 };
 
-function lsGet(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }
-function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* quota */ } }
+function lsGet(k, d) {
+  try {
+    const v = localStorage.getItem(k);
+    return v == null ? d : JSON.parse(v);
+  } catch {
+    return d;
+  }
+}
+
+function lsSet(k, v) {
+  try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* quota */ }
+}
