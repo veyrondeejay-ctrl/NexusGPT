@@ -12,6 +12,7 @@ import { lastDigit } from './stats.js';
 import { buildSpecs, evaluateSymbol, scoreCandidate, provisionalRatio, resolveOutcome } from './analysis.js';
 import { ProofBook, zCorrected } from './proof.js';
 import { evaluateStrategies, STRATEGY_NAME } from './strategies.js';
+import { strategyGate } from './strategy-gate.js';
 import { sleep } from './util.js';
 
 const SHADOW_MAX = 6000;
@@ -219,12 +220,12 @@ export class Scanner extends Emitter {
       const { ratio, provisional } = this.ratioFor(symbol, sp);
       const sk = `S:${g.strat}|${sp.key}`;
       const rec = this.proofStrat.stats(sk, { minN: 30, liveRatio: provisional ? null : ratio, z: 1.2816 });
-      const be = 1 / ratio, benched = rec.n >= 30 && rec.netPerStake < 0 && rec.winRate < be;
-      const evCons = g.pCons * ratio - 1, payoutOk = ratio - 1 >= 0.05 - 1e-9;
-      const state = !g.agree ? 'IDLE' : !payoutOk ? 'LOW_PAY' : benched ? 'BENCHED' : evCons * 100 < s.strategyEdgePct ? 'WATCH' : 'SIGNAL';
+      const be = 1 / ratio, payoutOk = ratio - 1 >= 0.05 - 1e-9;
+      const gate = strategyGate({ agree: g.agree, payoutOk, provisional, proof: rec, ratio, conservativeRate: g.pCons, minEdgePct: s.strategyEdgePct });
+      const { state, benched, ev: evCons } = gate;
       const c = {
         key: `${symbol}|${sk}`, symbol, spec: sp, strat: g.strat, stratName: STRATEGY_NAME[g.strat] || g.strat, state, reason: g.reason, ratio, provisional, payoutOk,
-        pCons: g.pCons, pSig: g.pCons, proofLb: g.pCons, proofWin: rec.n ? rec.winRate : null, proofN: rec.n, proofNet: rec.netPerStake, proofStatus: benched ? 'BENCHED' : rec.status, proofLevel: 'strategy',
+        pCons: gate.probability, pSig: gate.probability, proofLb: gate.probability, proofWin: rec.n ? rec.winRate : null, proofN: rec.n, proofNet: rec.netPerStake, proofStatus: benched ? 'BENCHED' : rec.status, proofLevel: 'strategy',
         ev: evCons, evCons, breakeven: be, profitPct: (ratio - 1) * 100, trainRate: g.trainRate, valRate: g.valRate, valN: g.valN,
         quality: Math.round(Math.min(100, Math.max(0, 50 + (g.valRate - sp.p0) * 400))), lift: (g.valRate - sp.p0) * 100, sample: g.valN, at: now, abs,
       };

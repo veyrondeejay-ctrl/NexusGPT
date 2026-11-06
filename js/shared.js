@@ -9,25 +9,33 @@ const call = async (path, method, body) => {
   return data;
 };
 export const shared = {
-  scope: null, controller: false, expiresAt: 0, lastError: '', timer: null, onLost: null,
+  scope: null, controller: false, expiresAt: 0, lastError: '', timer: null, onLost: null, onControl: null, control: null, statusSnapshot: null, limitsSnapshot: null,
   async bind(platform, account, environment) {
     if (SIM || !account) return;
     const next = { platform, account: String(account), environment };
     if (JSON.stringify(next) === JSON.stringify(this.scope)) return;
     this.release(); this.scope = next;
-    await this.renew();
-    showSyncStatus();
     this.timer = setInterval(() => this.renew().catch(() => {}), 6000);
+    await this.renew();
+    if (this.limitsSnapshot && platform === 'binary' && !this.control?.limits) {
+      try { await this.setLimits(this.limitsSnapshot()); }
+      catch (e) { this.lastError = e.message; showSyncStatus(); }
+    }
+    showSyncStatus();
   },
   async renew() {
     if (!this.scope || SIM) return false;
     try {
+      const control = await call(`control?${new URLSearchParams(this.scope)}`, 'GET');
       const r = await call('lease', 'POST', { ...this.scope, owner });
       const was = this.controller;
-      this.controller = r.controller; this.expiresAt = r.expiresAt || 0; this.lastError = '';
+      this.controller = r.controller; this.expiresAt = r.expiresAt || 0; this.lastError = r.reason ? `Trading closed for today (${r.reason.replaceAll('_', ' ')})` : '';
+      this.control = control;
       if (was && !this.controller) this.onLost?.();
+      this.onControl?.(control, this.controller);
+      if (this.controller && this.statusSnapshot) this.publishStatus(this.statusSnapshot()).catch(() => {});
       showSyncStatus();
-      return this.controller;
+      return this.controller && control.desiredRunning !== false && !control.day?.stoppedForDay;
     } catch (e) {
       const was = this.controller;
       this.controller = false; this.expiresAt = 0; this.lastError = e.message;
@@ -38,8 +46,25 @@ export const shared = {
   },
   async assert() {
     if (SIM) return true;
-    if (!this.scope || !(await this.renew())) throw new Error(this.lastError || 'Automation is active on another device. This device is view only.');
+    if (!this.scope || !(await this.renew())) throw new Error(this.lastError || (this.control?.desiredRunning === false ? 'Trading was stopped from another device.' : 'Automation is active on another device. This device is view only.'));
     return true;
+  },
+  async setDesired(desiredRunning) {
+    if (SIM || !this.scope) return;
+    this.control = await call('control', 'POST', { ...this.scope, desiredRunning: !!desiredRunning });
+    this.onControl?.(this.control, this.controller);
+    showSyncStatus();
+    return this.control;
+  },
+  async setLimits(limits) {
+    if (SIM || !this.scope || this.scope.platform !== 'binary') return;
+    this.control = await call('control', 'POST', { ...this.scope, limits });
+    showSyncStatus();
+    return this.control;
+  },
+  async publishStatus(status) {
+    if (SIM || !this.scope || !this.controller) return;
+    return call('control', 'POST', { ...this.scope, owner, status });
   },
   async trades() { return this.scope ? (await call(`trades?${new URLSearchParams(this.scope)}`, 'GET')).trades : []; },
   async publish(trade) {
@@ -57,6 +82,7 @@ addEventListener('pagehide', () => shared.release());
 
 function showSyncStatus() {
   if (SIM || !shared.scope || !document.body) return;
+  showControlPanel();
   let bar = document.getElementById('nexus-sync-state');
   const needsPin = /Unlock Nexus again/.test(shared.lastError);
   if (shared.controller && !shared.lastError) { bar?.remove(); return; }
@@ -79,4 +105,38 @@ function showSyncStatus() {
     };
     bar.appendChild(button);
   }
+}
+
+function showControlPanel() {
+  let panel = document.getElementById('nexus-control-state');
+  if (!panel) {
+    panel = document.createElement('aside'); panel.id = 'nexus-control-state';
+    panel.style.cssText = 'position:fixed;z-index:99960;top:74px;right:12px;width:min(310px,calc(100vw - 24px));padding:10px 12px;border:1px solid #6d695d;border-radius:12px;background:#1c1c22;color:#fafafa;box-shadow:0 12px 30px #0008;font:13px/1.4 system-ui';
+    document.body.appendChild(panel);
+  }
+  const c = shared.control || {}, s = c.status || {};
+  const live = shared.scope.environment === 'real' || shared.scope.environment === 'live';
+  const state = !c.controllerOnline ? (c.desiredRunning ? 'Start requested · waiting for engine' : 'No active engine')
+    : s.running ? 'Trading active' : c.desiredRunning ? 'Starting' : 'Watching markets';
+  const day = c.day;
+  const age = c.heartbeatAt ? Math.round((Date.now() - c.heartbeatAt) / 1000) : null;
+  const pl = Number(s.sessionPL ?? s.dayPL);
+  panel.replaceChildren();
+  const title = document.createElement('strong'); title.textContent = `${shared.scope.platform === 'binary' ? 'Deriv' : shared.scope.platform === 'capital' ? 'Capital.com' : 'Crypto'} · ${live ? 'LIVE' : 'DEMO'}`;
+  const line = document.createElement('div'); line.textContent = `${day?.stoppedForDay ? 'Closed for today' : state}${Number.isFinite(s.open) ? ` · ${s.open} open` : ''}${day ? ` · today ${day.pl >= 0 ? '+' : ''}${day.pl.toFixed(2)} / +${day.target} · ${day.placed}/${day.maxTrades} trades` : Number.isFinite(pl) ? ` · P/L ${pl >= 0 ? '+' : ''}${pl.toFixed(2)}` : ''}${age != null && age < 120 ? ` · updated ${age}s ago` : ''}`;
+  line.style.cssText = 'margin:4px 0 8px;color:#d8d6ce';
+  const actions = document.createElement('div'); actions.style.cssText = 'display:flex;gap:8px';
+  for (const [label, desired] of [['Start', true], ['Stop', false]]) {
+    const button = document.createElement('button'); button.type = 'button'; button.textContent = label;
+    button.style.cssText = `flex:1;border:0;border-radius:7px;padding:7px 10px;color:#fff;background:${desired ? '#286f54' : '#753b3b'};cursor:pointer`;
+    button.disabled = c.desiredRunning === desired || (desired && day?.stoppedForDay);
+    button.onclick = async () => {
+      if (desired && live && !confirm(`Start automatic LIVE trades on this ${shared.scope.platform} account?`)) return;
+      button.disabled = true;
+      try { await shared.setDesired(desired); await shared.renew(); }
+      catch (e) { alert(`Nexus control failed: ${e.message}`); button.disabled = false; }
+    };
+    actions.appendChild(button);
+  }
+  panel.append(title, line, actions);
 }

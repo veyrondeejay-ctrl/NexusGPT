@@ -1,5 +1,7 @@
 # Nexus · by Prompt Trader — platform v1.25.0
 
+Current Jev setup: use the existing `OPENROUTER_API_KEY` as a server environment variable. Nexus routes it to OpenRouter's Decisions API; Groq continues to use `GROQ_API_KEY`. Keep both values out of GitHub. No built-in Jev key is present in this repository.
+
 Static site + one Netlify Function (all of `/api/*`) + one Netlify Edge Function (the Bybit proxy).
 Runs entirely on Netlify's free plan. No other host needed.
 
@@ -13,7 +15,8 @@ Deploy from Git — Netlify's drag-and-drop ("Netlify Drop") only publishes stat
    |---|---|---|
    | `GROQ_API_KEY` | Turbo AI; also keys the login cookies | your `gsk_…` key (optional `GROQ_MODEL`; default `openai/gpt-oss-120b`) |
    | `LANGSMITH_API_KEY`, `LANGSMITH_ENDPOINT`, `LANGSMITH_PROJECT`, `LANGSMITH_TRACING` | traces | key · `https://api.smith.langchain.com` · `my-first-agent` · `true` |
-   | `AI_GATEWAY_API_KEY` | optional — Jev | normally linked on the site instead (Nexus Crypto → Keys) |
+   | `OPENROUTER_API_KEY` | Jev via OpenRouter | existing server key; never commit it |
+   | `AI_GATEWAY_API_KEY` | optional alternate Jev route | only if using Vercel AI Gateway instead |
    | `BYBIT_API_KEY`, `BYBIT_API_SECRET`, `BYBIT_MODE` | optional — Nexus Crypto | normally linked on the site instead (Nexus Crypto → Keys) |
    | `NEXUS_SESSION_SECRET` | optional | only if you want your own cookie key; otherwise it is derived from the API keys above |
    After changing variables: Deploys → Trigger deploy.

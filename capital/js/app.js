@@ -16,6 +16,7 @@ import { scrub, isAdmin } from '/js/role.js';
 import { sounds } from '/js/sound.js';
 import { learningNote } from '/js/learn-note.js';
 import { lessons } from '/js/lessons.js';
+import { shared } from '/js/shared.js';
 lessons.summary('cfds').catch(() => {});
 addEventListener('nexus:learning', (e) => { if (e.detail.platform !== 'cfds') return; const n = learningNote(e.detail); toast(n.text, n.kind); });
 
@@ -30,6 +31,12 @@ const AI_ICON = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" str
 const BRAIN = { both: 'Jev and Groq independently', trio: 'Jev, Groq and Gemini AI independently', jev: 'Jev only', groq: 'Groq only', gemini: 'Gemini AI only', split: 'Jev, Groq and Gemini AI separately' };
 const exitTxt = (x) => (x.exitReason === 'AI_CLOSE' ? `closed by ${(ORIGIN[x.closedBy] || ['', 'AI'])[1]}${x.aiCloseWhy ? ` — ${x.aiCloseWhy}` : ''}` : (x.exitReason || '').replace(/_/g, ' ').toLowerCase());
 const E = new CapEngine();
+shared.onLost = () => { if (E.s.automation === 'auto') E.saveSettings({ automation: 'signals' }, { remote: true }); };
+shared.statusSnapshot = () => ({ running: E.s.automation === 'auto', connected: E.signedIn, balance: E.account?.balance?.balance ?? null, open: E.positions.length, trades: E.trades.length, dayPL: E.trades.filter((t) => t.status === 'closed' && t.closedAt > Date.now() - 864e5).reduce((sum, t) => sum + (Number(t.pl) || 0), 0), at: Date.now() });
+shared.onControl = (control, controller) => {
+  if (control.desiredRunning === false && E.s.automation === 'auto') E.saveSettings({ automation: 'signals' }, { remote: true });
+  if (control.desiredRunning === true && controller && E.signedIn && E.s.automation !== 'auto') E.saveSettings({ automation: 'auto' }, { remote: true });
+};
 const liveGuardKeep = new KeepAlive(); liveGuardKeep.watchVisibility(); mountLiveGuard({ platform: 'cfds', keep: liveGuardKeep });
 window.nexusCapital = E;
 document.getElementById('gemini-key').textContent = isAdmin() ? 'Gemini AI' : 'AI 3';

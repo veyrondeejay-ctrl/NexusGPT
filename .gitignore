@@ -1,3 +1,10 @@
 dist/
 preview-site/
 node_modules/
+.neon
+.env.local
+.env
+.env.*
+!.env.example
+.vercel
+.env*

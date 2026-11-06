@@ -4,9 +4,8 @@ export const VERSION = '2.9.1';
 export const WS_PUBLIC = 'wss://api.derivws.com/trading/v1/options/ws/public';
 export const OAUTH_AUTHORIZE = 'https://auth.deriv.com/oauth2/auth';
 export const OAUTH_SCOPE = 'trade';
-// OAuth redirect: register exactly this path on your site in the Deriv dashboard,
-// e.g. https://your-domain.com/  (Diagnostics shows the exact value).
-export const REDIRECT_PATH = '/'; // register https://<your-site>.netlify.app/ in the Deriv app
+// Register the exact Vercel domain root as the Deriv OAuth redirect in the Deriv dashboard.
+export const REDIRECT_PATH = '/';
 export const API_BASE = '/api';
 
 // Volatility indices scanned by default (filtered by what active_symbols reports).
@@ -36,6 +35,9 @@ export const DEFAULT_SETTINGS = {
   stake: 0.35,
   takeProfit: 10,
   stopLoss: 5,
+  dailyTarget: 2,
+  dailyLoss: 2,
+  dailyMaxTrades: 12,
   maxConcurrent: 4,
   burstOn: false,          // burst trading (experiment, off by default): extra trades on the same setup while it stays live
   burstMax: 2,

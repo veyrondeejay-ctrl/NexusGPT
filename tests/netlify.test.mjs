@@ -30,7 +30,7 @@ await t('routing config: Function owns /api/*, Edge owns the Bybit proxy', async
 });
 await t('no key at all → health says not configured, with a clear message on use', async () => {
   const h = await (await call('/api/health')).json(); assert.equal(h.secretConfigured, false);
-  assert.throws(() => seal({ a: 1 }), /GROQ_API_KEY/);
+  assert.throws(() => seal({ a: 1 }), /NEXUS_SESSION_SECRET/);
 });
 await t('no NEXUS_SESSION_SECRET needed: key is derived from an API key already set', async () => {
   process.env.GROQ_API_KEY = 'gsk_test_key_that_is_long_enough_123';

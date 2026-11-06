@@ -40,6 +40,15 @@ const ledger = new Ledger();
 const engine = new Engine({ market, scanner, conn, ledger, settings });
 const keep = new KeepAlive();
 shared.onLost = () => { if (engine.running) engine.stop('another_device'); };
+shared.statusSnapshot = () => ({ running: engine.running, connected: conn.connected, sessionPL: engine.rs?.sessionPL ?? 0, open: engine.open.size, decisions: engine.stats.decisions, entries: engine.stats.entries, at: Date.now() });
+shared.limitsSnapshot = () => ({ target: settings.get().dailyTarget, loss: settings.get().dailyLoss, maxTrades: settings.get().dailyMaxTrades });
+settings.on('change', ({ prev, next }) => {
+  if (prev && (prev.dailyTarget !== next.dailyTarget || prev.dailyLoss !== next.dailyLoss || prev.dailyMaxTrades !== next.dailyMaxTrades)) shared.setLimits(shared.limitsSnapshot()).catch((e) => log.warn('risk', `Daily limits not synced: ${e.message}`));
+});
+shared.onControl = (control, controller) => {
+  if (control.desiredRunning === false && engine.running) engine.stop('remote');
+  if (control.desiredRunning === true && controller && !engine.running && conn.connected && market.state === 'live' && keep.isLeader !== false) engine.start();
+};
 
 export const ctx = { SIM, VERSION, turboCfg: { configured: false }, toggleTurbo, APP_ID, settings, market, scanner, conn, ledger, engine, keep, log, sounds, auth,
   toast, confirmModal, go, debugReport, downloadDebug, openCockpit, startBot, stopBot, switchAccount, dirty: () => { dirtyFlag = true; } };
@@ -286,10 +295,13 @@ async function startBot() {
   if (keep.isLeader === false) return toast('This tab is view-only. Use the tab that is already running Nexus.', 'warn');
   if (!conn.connected) return toast('Connect your Deriv account first.', 'warn');
   if (market.state !== 'live') return toast('Waiting for market data…', 'warn');
-  try { await shared.assert(); } catch (e) { return toast(e.message, 'warn'); }
-  engine.start();
+  try {
+    await shared.setDesired(true);
+    await shared.assert();
+  } catch (e) { return toast(e.message, 'warn'); }
+  if (!engine.running) engine.start();
 }
-function stopBot() { engine.stop('manual'); }
+function stopBot() { shared.setDesired(false).catch((e) => toast(e.message, 'warn')); engine.stop('manual'); }
 
 async function openCockpit() {
   try { await cockpit.open(); dirtyFlag = true; } catch (e) { toast(e.message, 'warn'); }

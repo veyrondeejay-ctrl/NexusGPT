@@ -515,6 +515,9 @@ function renderAutomation(el, c) {
           ${numField(s, 'maxConcurrent', 'Contracts at once (slots)', '1–6 open contracts. Default 4.', '1')}
           ${numField(s, 'takeProfit', 'Profit target ($)', 'Session stops at this profit')}
           ${numField(s, 'stopLoss', 'Stop loss ($)', 'Session stops at this loss')}
+          ${numField(s, 'dailyTarget', 'Daily profit target ($)', 'Across all devices; trading closes until midnight in Nairobi')}
+          ${numField(s, 'dailyLoss', 'Daily loss limit ($)', 'Across all devices; trading closes until midnight in Nairobi')}
+          ${numField(s, 'dailyMaxTrades', 'Trades per day', 'Maximum automatic Deriv trades today', '1')}
           ${numField(s, 'lossStreakStop', 'Stop after losses in a row', 'Safety stop', '1')}
           ${numField(s, 'maxTradesPerSession', 'Max trades per session', '', '1')}
         </div>

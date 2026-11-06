@@ -37,10 +37,11 @@ export class CapEngine extends Emitter {
     if (s.turboEveryS === 30) s.turboEveryS = DEFAULTS.turboEveryS; // old default → Groq reviews the book more often
     return { ...DEFAULTS, ...s, modes: { ...DEFAULTS.modes, ...s.modes }, riskPct: { ...DEFAULTS.riskPct, ...s.riskPct }, manager: { ...DEFAULTS.manager, ...s.manager }, pyramid: { ...DEFAULTS.pyramid, ...s.pyramid } };
   }
-  saveSettings(patch) {
+  saveSettings(patch, { remote = false } = {}) {
     this.s = { ...this.s, ...patch };
     this.s.maxOpen = Math.max(1, Math.min(20, Math.round(Number(this.s.maxOpen) || 5))); // authoritative slot count
     localStorage.setItem(SKEY, JSON.stringify(this.s));
+    if (!remote && patch.automation) shared.setDesired(patch.automation === 'auto').catch((e) => log.warn('capital', `Shared control unavailable: ${e.message}`));
     log.info('capital', 'Settings saved', patch);
     this.emit('change');
   }

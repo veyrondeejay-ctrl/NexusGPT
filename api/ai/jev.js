@@ -50,7 +50,7 @@ export default async function handler(req, res) {
       if (lastKey && key === lastKey.key && lastKey.dead) continue;
       urlUsed = url;
       const body = { ...(model ? { model } : {}), state: payload.state, questions: alt ? optionsStyle(payload.questions) : payload.questions };
-      r = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(6000), headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', ...(url.includes('openrouter') ? { 'HTTP-Referer': 'https://nexusbyprompt.netlify.app', 'X-Title': 'Nexus' } : {}) }, body: JSON.stringify(body) });
+      r = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(6000), headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', ...(url.includes('openrouter') ? { 'HTTP-Referer': process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'https://nexusbyprompt.netlify.app', 'X-Title': 'Nexus' } : {}) }, body: JSON.stringify(body) });
       if (r.ok) { bestRoute.set(key, { url, alt }); deadKey.delete(key); break; }
       if (bestRoute.get(key)?.url === url) bestRoute.delete(key);
       await note(r, url);

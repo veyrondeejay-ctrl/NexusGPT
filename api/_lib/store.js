@@ -4,11 +4,38 @@
 const mem = new Map();
 const memoryStore = { persistent: false, async get(k) { return mem.has(k) ? JSON.parse(mem.get(k)) : null; }, async set(k, v) { mem.set(k, JSON.stringify(v)); }, async list(prefix = '') { return [...mem.keys()].filter((k) => k.startsWith(prefix)); } };
 let blobs = null; // the @netlify/blobs module (or false when it isn't available)
+let postgres = null;
+
+async function postgresStore() {
+  if (!postgres) {
+    const { neon } = await import('@neondatabase/serverless');
+    const sql = neon(process.env.DATABASE_URL);
+    postgres = {
+      persistent: true,
+      async get(key) {
+        const rows = await sql`SELECT value FROM nexus_kv WHERE key = ${key}`;
+        return rows[0]?.value ?? null;
+      },
+      async set(key, value) {
+        if (value === null) await sql`DELETE FROM nexus_kv WHERE key = ${key}`;
+        else await sql`INSERT INTO nexus_kv (key, value) VALUES (${key}, ${JSON.stringify(value)}::jsonb)
+          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
+      },
+      async list(prefix = '') {
+        const rows = await sql`SELECT key FROM nexus_kv WHERE left(key, length(${prefix})) = ${prefix} ORDER BY key`;
+        return rows.map((row) => row.key);
+      },
+    };
+  }
+  return postgres;
+}
 
 // A fresh Blobs client on every call: Netlify gives each function invocation its own short-lived access token, so a
 // client kept from an earlier invocation fails with "Failed to decode token: Token expired". Creating one is cheap.
 export async function prefsStore() {
   if (globalThis.__nexusStore) return globalThis.__nexusStore; // test hook
+  if (process.env.DATABASE_URL) return postgresStore();
+  if (process.env.VERCEL_ENV) throw Object.assign(new Error('Nexus database is not configured'), { code: 'NoDatabase', status: 503 });
   if (blobs === null) {
     try { blobs = await import('@netlify/blobs'); }
     catch (e) { if (!/Cannot find (package|module)|ERR_MODULE_NOT_FOUND/.test(String(e?.message || e))) console.warn(`[nexus] Netlify Blobs unavailable: ${e?.message || e}`); blobs = false; }

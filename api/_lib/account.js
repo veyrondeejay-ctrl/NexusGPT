@@ -1,7 +1,7 @@
 // Nexus access: PIN only. The admin (admin PIN) generates a named PIN for each person — user or admin — and can
 // revoke it, restore it or give it a number of days. Unlocking sets a 3-day cookie; with it every Nexus API works.
 //
-// Each PIN has a vault (Netlify Blobs) with its logins (Deriv, Capital.com, Bybit/Jev) and settings, so the PIN
+// Each PIN has a durable vault with its logins (Deriv, Capital.com, Bybit/Jev) and settings, so the PIN
 // restores everything on any device. Vault data is AES-256-GCM encrypted with a random data key, wrapped with a
 // key derived from the PIN (scrypt + a random server pepper).
 //

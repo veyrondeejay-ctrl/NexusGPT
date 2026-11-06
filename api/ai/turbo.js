@@ -74,7 +74,7 @@ export default async function handler(req, res) {
     let signed = false;
     for (const c of [undefined, CAP_COOKIE, X_COOKIE, 'nexus_a']) { try { if (getSession(req, c)) { signed = true; break; } } catch { /* */ } } // any Nexus sign-in (Binary, CFDs, Crypto or the PIN)
     if (!signed) return res.status(401).json({ error: 'Sign in to a Nexus platform first' });
-    if (!process.env.GROQ_API_KEY) return res.status(503).json({ error: 'Turbo AI is not configured: add GROQ_API_KEY in Netlify', code: 'NoKey' });
+    if (!process.env.GROQ_API_KEY) return res.status(503).json({ error: 'Turbo AI is not configured: add GROQ_API_KEY in the hosting environment', code: 'NoKey' });
     const { platform, candidates, context } = readBody(req);
     if (!SYSTEM[platform]) return res.status(400).json({ error: 'Unknown platform' });
     const posIds = new Set((Array.isArray(context?.pos) ? context.pos : []).map((p) => String(p.id)));

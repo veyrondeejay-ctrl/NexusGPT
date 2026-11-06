@@ -21,7 +21,7 @@ export function sessionSecret() {
 
 function key() {
   const secret = sessionSecret();
-  if (!secret) throw Object.assign(new Error('No server key is set yet. Add GROQ_API_KEY (or NEXUS_SESSION_SECRET) in your Netlify environment variables, then redeploy.'), { code: 'NoSecret' });
+  if (!secret) throw Object.assign(new Error('No server key is set yet. Add NEXUS_SESSION_SECRET in the hosting environment, then redeploy.'), { code: 'NoSecret' });
   return crypto.createHash('sha256').update(secret).digest();
 }
 

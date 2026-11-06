@@ -8,9 +8,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BUILD = {
-  commit: (process.env.COMMIT_REF || process.env.BUILD_ID || '').slice(0, 7),
-  deployId: process.env.DEPLOY_ID || '',
-  context: process.env.CONTEXT || '',
+  commit: (process.env.VERCEL_GIT_COMMIT_SHA || process.env.COMMIT_REF || process.env.BUILD_ID || '').slice(0, 7),
+  deployId: process.env.VERCEL_DEPLOYMENT_ID || process.env.DEPLOY_ID || '',
+  context: process.env.VERCEL_ENV || process.env.CONTEXT || '',
   builtAt: new Date().toISOString(),
 };
 fs.writeFileSync(path.join(root, 'api/_lib/buildinfo.js'),
@@ -25,7 +25,7 @@ for (const p of PUBLIC) {
   if (fs.existsSync(src)) fs.cpSync(src, path.join(dist, p), { recursive: true });
 }
 // Link previews (WhatsApp, X, Telegram…) need the full address of the preview image: stamp the site's address in.
-{ const site = (process.env.URL || process.env.DEPLOY_PRIME_URL || '').replace(/\/$/, ''); const ix = path.join(dist, 'index.html');
+{ const site = (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : process.env.URL || process.env.DEPLOY_PRIME_URL || '').replace(/\/$/, ''); const ix = path.join(dist, 'index.html');
   fs.writeFileSync(ix, fs.readFileSync(ix, 'utf8').replaceAll('%SITE%', site)); }
 console.log(`[nexus] build ${BUILD.commit || 'local'} (${BUILD.context || 'no context'}) → dist/: ${PUBLIC.join(', ')}`);
 

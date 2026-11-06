@@ -33,6 +33,9 @@ import accountLock from '../../api/account/lock.js';
 import accountAdmin from '../../api/account/admin.js';
 import accountInbox from '../../api/account/inbox.js';
 import accountOwner from '../../api/account/owner.js';
+import syncLease from '../../api/sync/lease.js';
+import syncTrades from '../../api/sync/trades.js';
+import syncControl from '../../api/sync/control.js';
 import { gate } from '../../api/_lib/account.js';
 
 export const ROUTES = {
@@ -45,6 +48,7 @@ export const ROUTES = {
   'crypto/proxy': cryptoProxy, 'crypto/link': cryptoLink,
   'deriv/accounts': derivAccounts, 'deriv/otp': derivOtp, 'prefs': prefs, 'proof': proofRoute, 'ticks': ticksRoute, 'lessons': lessonsRoute, 'stats': statsRoute, 'support': supportRoute, 'signup': signupRoute,
   'account/status': accountStatus, 'account/unlock': accountUnlock, 'account/sync': accountSync, 'account/lock': accountLock, 'account/admin': accountAdmin, 'account/inbox': accountInbox, 'account/owner': accountOwner,
+  'sync/lease': syncLease, 'sync/trades': syncTrades, 'sync/control': syncControl,
 };
 
 const SECURITY = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Cache-Control': 'no-store' };
