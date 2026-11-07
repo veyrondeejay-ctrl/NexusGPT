@@ -4,10 +4,11 @@ import handle from '../netlify/functions/api.mjs';
 export default async function handler(req, res) {
   const origin = `https://${req.headers.host}`;
   const incoming = new URL(req.url || '/', origin);
-  let route = incoming.pathname.replace(/^\/api\/?/, '');
+  let route = req.query?.route || incoming.searchParams.get('route') || incoming.pathname.replace(/^\/api\/?/, '');
+  if (Array.isArray(route)) route = route.join('/');
   if (!route || route.includes('[')) route = Array.isArray(req.query?.route) ? req.query.route.join('/') : String(req.query?.route || '');
   const url = new URL(`/api/${route}`, origin);
-  for (const [key, value] of incoming.searchParams) url.searchParams.append(key, value);
+  for (const [key, value] of incoming.searchParams) if (key !== 'route') url.searchParams.append(key, value);
   for (const [key, value] of Object.entries(req.query || {})) {
     if (key !== 'route') url.searchParams.set(key, String(value));
   }
