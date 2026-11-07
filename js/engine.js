@@ -516,6 +516,11 @@ export class Engine extends Emitter {
       best = pool.find((c) => c.spec.family !== this.lastProbFamily) || pool[0]; // rotate trade types between probation trades
       role = best ? 'probation' : null;
     }
+    // Demo-only exploration gathers broker execution evidence at minimum stake.
+    if (!best && this.conn.type === 'demo' && this.open.size === 0 && this.probationOpen() && (this.probTimes || []).length < 5) {
+      const candidate = this.scanner.ranked((c) => c.symbol === symbol && c.spec.family === 'risefall' && c.state === 'PROVING' && c.signalling && c.payoutOk && !c.provisional && this.typeOk(c) && !this.isCooling(c) && !this.aiRejected(c) && (this.strikes.get(c.spec.key) || 0) < s.probationStrikes)[0];
+      if (candidate) { best = { ...candidate, demoExploration: true }; role = 'probation'; }
+    }
     if (!best) return;
     if (best.symbol !== symbol) return; // act on a fresh tick of that market
     if (this.reviewOn()) { const g = this.reviewGate(best, role); if (g === 'wait' || g === 'reject') return; } // review runs in the background
@@ -603,11 +608,13 @@ export class Engine extends Emitter {
           const ev = c.pCons * ratio - 1;
           if (ev * 100 < s.strategyEdgePct) { this._block('fresh_payout_gate', { key: c.key, ratio: round2(ratio), evPct: round2(ev * 100) }); if (wnd) wnd.closed = true; return null; }
         } else if (onProbation) {
-          if ((c.proofWin || 0) * ratio - 1 <= 0) { this._block('fresh_payout_gate', { key: c.key, ratio: round2(ratio), shadowWin: c.proofWin }); if (wnd) wnd.closed = true; return null; }
+          if (c.demoExploration && this.conn.type !== 'demo') { this._block('demo_only', { key: c.key }); return null; }
+          if (!c.demoExploration && (c.proofWin || 0) * ratio - 1 <= 0) { this._block('fresh_payout_gate', { key: c.key, ratio: round2(ratio), shadowWin: c.proofWin }); if (wnd) wnd.closed = true; return null; }
         } else if (liveEvCons * 100 < s.minEdgePct) { this._block('fresh_payout_gate', { key: c.key, ratio: round2(ratio), evPct: round2(liveEvCons * 100) }); if (wnd) wnd.closed = true; return null; }
       }
       if (role !== 'manual' && (!this.running || this.rs !== rs)) return null; // stopped while quoting
       if (role !== 'manual') await shared.assert(); // recheck immediately before the broker purchase
+      if (c.demoExploration && this.conn.type !== 'demo') return null;
 
       const trade = {
         id: uid('T'), session_id: this.session.id, account_type: this.conn.type, account_id: this.conn.account?.account_id, currency: this.conn.currency,
@@ -615,7 +622,7 @@ export class Engine extends Emitter {
         family_label: FAMILY_LABEL[c.spec.family], label: c.spec.label, barrier: c.spec.barrier ?? '', duration_ticks: c.spec.duration,
         stake, payout: isAccu ? round2(stake * ratio) : Number(p.payout), profit: 0, status: 'open',
         growth_rate: isAccu ? c.spec.growth : '', take_profit: isAccu ? round2(stake * c.spec.tpPct / 100) : '', source: role === 'manual' ? 'manual' : 'auto', role,
-        window_id: wnd?.id || '', recovery_step: ns.step || 0, mode: role === 'manual' ? 'manual' : onProbation ? 'probation' : role === 'strategy' ? `strategy:${c.strat}` : `proven@${this.scanner.confidence()}%`,
+        window_id: wnd?.id || '', recovery_step: ns.step || 0, mode: role === 'manual' ? 'manual' : c.demoExploration ? 'demo-exploration' : onProbation ? 'probation' : role === 'strategy' ? `strategy:${c.strat}` : `proven@${this.scanner.confidence()}%`,
         strategy: c.strat ? c.stratName : '', strategy_reason: c.strat ? String(c.reason || '') : '',
         quality: c.quality, est_win_pct: round2(c.pSig * 100), breakeven_pct: round2((1 / ratio) * 100), est_edge_pct: round2((c.pSig * ratio - 1) * 100),
         ev_cons_pct: round2(liveEvCons * 100), payout_profit_pct: round2((ratio - 1) * 100),
