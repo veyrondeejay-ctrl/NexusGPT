@@ -5,7 +5,7 @@ process.env.NEXUS_ACCOUNT_GATE = 'off'; // these tests cover the platform APIs; 
 delete process.env.AI_GATEWAY_API_KEY; delete process.env.NEXUS_NO_BUILTIN_KEYS;
 process.env.OPENROUTER_API_KEY = 'sk-or-v1-server-test-key-123456789';
 const { createServer } = await import('../tools/devserver.mjs');
-const { seal } = await import('../api/_lib/session.js');
+const { seal } = await import('../server/api/_lib/session.js');
 const realFetch = globalThis.fetch; const auths = [];
 globalThis.fetch = async (url, opts = {}) => {
   if (String(url).startsWith('http://localhost')) return realFetch(url, opts);

@@ -3,7 +3,7 @@
 import { guard, readBody, sendError } from './_lib/session.js';
 import { prefsStore } from './_lib/store.js';
 import { accountOf } from './_lib/account.js';
-import { summarize } from '../js/lessons-core.js';
+import { summarize } from '../../js/lessons-core.js';
 
 const KEEP = 1500;
 const P = new Set(['binary', 'cfds', 'crypto']);

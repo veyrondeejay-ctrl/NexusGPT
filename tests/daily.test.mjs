@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { derivDay, nairobiDayStart } from '../api/_lib/daily.js';
+import { derivDay, nairobiDayStart } from '../server/api/_lib/daily.js';
 
 const now = Date.parse('2026-11-07T10:00:00Z');
 assert.equal(new Date(nairobiDayStart(now)).toISOString(), '2026-11-06T21:00:00.000Z');

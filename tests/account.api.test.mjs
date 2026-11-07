@@ -7,8 +7,8 @@ process.env.NEXUS_ADMIN_PIN = '0000';
 process.env.TELEGRAM_BOT_TOKEN = 'bot-token-test'; process.env.TELEGRAM_CHAT_ID = '555';
 process.env.RESEND_API_KEY = 're_test'; process.env.OWNER_EMAIL = 'owner@example.com';
 const { createServer } = await import('../tools/devserver.mjs');
-const { seal, unseal } = await import('../api/_lib/session.js');
-const { UNLOCK_SEC } = await import('../api/_lib/account.js');
+const { seal, unseal } = await import('../server/api/_lib/session.js');
+const { UNLOCK_SEC } = await import('../server/api/_lib/account.js');
 const netlify = (await import('../netlify/functions/api.mjs')).default;
 
 // Outside services: Deriv (accounts for a PAT), Capital.com (login), Telegram / Resend (codes).
@@ -96,10 +96,10 @@ await t('revoke signs the PIN out everywhere; restore brings it back', async () 
   assert.equal((await device('10.0.0.4').call('account/unlock', { pin: userPin })).status, 200);
 });
 await t('an expired PIN is refused', async () => {
-  const { getRecord } = await import('../api/_lib/account.js');
-  const rec = await getRecord(userId, true); const store = globalThis.__nexusStore || (await import('../api/_lib/store.js')).prefsStore;
+  const { getRecord } = await import('../server/api/_lib/account.js');
+  const rec = await getRecord(userId, true); const store = globalThis.__nexusStore || (await import('../server/api/_lib/store.js')).prefsStore;
   const s = typeof store === 'function' ? await store() : store; await s.set(userId, { ...rec, expiresAt: Date.now() - 1000 });
-  (await import('../api/_lib/account.js'))._reset();
+  (await import('../server/api/_lib/account.js'))._reset();
   const r = await device('10.0.0.5').call('account/unlock', { pin: userPin }); assert.equal(r.status, 403); assert.match(r.json.error, /access has ended/);
   await owner.call('account/admin', { action: 'days', id: userId, days: 30 });
   assert.equal((await device('10.0.0.5').call('account/unlock', { pin: userPin })).status, 200);
@@ -145,7 +145,7 @@ await t('forgot admin PIN: code by email when Telegram is down, from the lock sc
   telegramDown = true;
   const x = device('10.2.2.2');
   await new Promise((r) => setTimeout(r, 10));
-  const store = (await import('../api/_lib/store.js')); const s = await store.prefsStore(); const st = await s.get('owner-code'); await s.set('owner-code', { ...st, sends: [] }); // skip the 1-minute wait
+  const store = (await import('../server/api/_lib/store.js')); const s = await store.prefsStore(); const st = await s.get('owner-code'); await s.set('owner-code', { ...st, sends: [] }); // skip the 1-minute wait
   const r = await x.call('account/owner', { action: 'send', purpose: 'forgot' });
   assert.equal(r.status, 200); assert.match(r.json.sentTo[0], /email ow\*\*\*@example\.com/); assert.equal(sent.at(-1).via, 'email');
   const set = await x.call('account/owner', { action: 'set', code: lastCode() });

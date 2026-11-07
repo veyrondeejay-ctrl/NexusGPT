@@ -76,13 +76,13 @@ await t('OAuth code exchange: redirect must be this site; bad code rejected', as
   assert.equal(last.opts.headers.Authorization, 'Bearer AT1'); assert.equal(last.opts.headers['Deriv-App-ID'], undefined);
 });
 await t('OAuth refresh on 401', async () => {
-  const { seal } = await import('../api/_lib/session.js');
+  const { seal } = await import('../server/api/_lib/session.js');
   jar = [`nexus_s0=${seal({ kind: 'oauth', at: 'EXPIRED', rt: 'RT1', remember: true })}`];
   const a = await req('/api/deriv/accounts'); assert.equal(a.status, 200);
   assert.ok(calls.some((c) => c.u.includes('oauth2/token') && String(c.opts.body).includes('refresh_token')));
 });
 await t('Deriv not responding → clear 504 instead of hanging forever', async () => {
-  const { seal } = await import('../api/_lib/session.js');
+  const { seal } = await import('../server/api/_lib/session.js');
   jar = [`nexus_s0=${seal({ kind: 'pat', at: 'HANG-TOKEN-1', remember: true })}`];
   const t0 = Date.now();
   const a = await req('/api/deriv/accounts');

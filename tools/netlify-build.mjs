@@ -1,5 +1,5 @@
 // Netlify build step (netlify.toml → command). Two jobs:
-// 1) Stamp the deploy into api/_lib/buildinfo.js so /api/version shows which build is live.
+// 1) Stamp the deploy into server/api/_lib/buildinfo.js so /api/version shows which build is live.
 // 2) Copy only the public site into dist/ (the source of /api, tests and tools never become public files).
 // 3) Minify the public JavaScript and CSS — no comments, short names — so the site's code isn't readable as-is.
 import fs from 'node:fs';
@@ -13,7 +13,7 @@ const BUILD = {
   context: process.env.VERCEL_ENV || process.env.CONTEXT || '',
   builtAt: new Date().toISOString(),
 };
-fs.writeFileSync(path.join(root, 'api/_lib/buildinfo.js'),
+fs.writeFileSync(path.join(root, 'server/api/_lib/buildinfo.js'),
   `// Written by tools/netlify-build.mjs at build time.\nexport const BUILD = ${JSON.stringify(BUILD)};\n`);
 
 const PUBLIC = ['index.html', 'terms.html', 'privacy.html', 'manifest.webmanifest', 'assets', 'css', 'js', 'deriv', 'capital', 'crypto'];

@@ -4,8 +4,8 @@
 // Ohio (US). Edge Functions run at the Netlify location nearest the person using Nexus instead,
 // so Bybit sees a non-US request. Same rules as api/crypto/proxy.js: public market data always,
 // signed trading calls only for allow-listed endpoints (no withdrawals or transfers exist in the list).
-import { isPrivate, isPublic, modeOf, buildRequest, signString, RECV } from '../../api/_lib/bybit-rules.js';
-import { BUILTIN } from '../../api/_lib/builtin-keys.js';
+import { isPrivate, isPublic, modeOf, buildRequest, signString, RECV } from '../../server/api/_lib/bybit-rules.js';
+import { BUILTIN } from '../../server/api/_lib/builtin-keys.js';
 
 const env = (k) => (globalThis.Netlify?.env?.get?.(k)) ?? (globalThis.process?.env?.[k]);
 const json = (status, obj) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });

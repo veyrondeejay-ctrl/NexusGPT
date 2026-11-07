@@ -2,7 +2,7 @@
 import handle from '../netlify/functions/api.mjs';
 
 export default async function handler(req, res) {
-  const route = String(req.query?.route || '');
+  const route = Array.isArray(req.query?.route) ? req.query.route.join('/') : String(req.query?.route || '');
   const url = new URL(`/api/${route}`, `https://${req.headers.host}`);
   for (const [key, value] of Object.entries(req.query || {})) {
     if (key !== 'route') url.searchParams.set(key, String(value));

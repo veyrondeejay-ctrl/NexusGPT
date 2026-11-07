@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 process.env.NEXUS_SESSION_SECRET = 'test-secret-that-is-long-enough';
 process.env.NEXUS_ACCOUNT_GATE = 'off'; // these tests cover the platform APIs; tests/account.api.test.mjs covers the PIN gate
 const { createServer } = await import('../tools/devserver.mjs');
-const { seal } = await import('../api/_lib/session.js');
+const { seal } = await import('../server/api/_lib/session.js');
 const realFetch = globalThis.fetch; let lastBody = null; const ls = []; const bodies = [];
 let retired = []; let dailyOut = []; let compact = false; let groqModels = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'whisper-large-v3']; let rejectReasoning = false; let capAns = null;
 globalThis.fetch = async (url, opts = {}) => {
@@ -47,7 +47,7 @@ await t('LangSmith down never breaks Turbo AI', async () => {
   const r = await post(body, cookie); globalThis.fetch = saved; assert.equal(r.status, 200);
 });
 await t('retired Groq model → asks Groq which models exist, switches and retries (no redeploy)', async () => {
-  const { _resetModel } = await import('../api/ai/turbo.js'); _resetModel();
+  const { _resetModel } = await import('../server/api/ai/turbo.js'); _resetModel();
   process.env.GROQ_MODEL = 'llama-3.3-70b-versatile'; retired = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b']; bodies.length = 0;
   const r = await post(body, cookie); assert.equal(r.status, 200); assert.equal(r.json.model, 'openai/gpt-oss-20b');
   assert.deepEqual(bodies.map((b) => b.model), ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
@@ -59,11 +59,11 @@ await t('if Groq rejects the reasoning options, asks again without them', async 
   assert.equal(r.status, 200); assert.equal(bodies.length, 2); assert.equal(bodies[1].reasoning_effort, undefined);
 });
 await t('Groq daily limit on one model → switches to another Groq model with its own budget', async () => {
-  const { _resetModel } = await import('../api/ai/turbo.js'); _resetModel(); dailyOut = ['openai/gpt-oss-120b']; bodies.length = 0;
+  const { _resetModel } = await import('../server/api/ai/turbo.js'); _resetModel(); dailyOut = ['openai/gpt-oss-120b']; bodies.length = 0;
   const r = await post(body, cookie); assert.equal(r.status, 200); assert.deepEqual(bodies.map((b) => b.model), ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
 });
 await t('all Groq models out for the day → clear 429 with when it comes back', async () => {
-  const { _resetModel } = await import('../api/ai/turbo.js'); _resetModel(); dailyOut = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'llama-3.3-70b-versatile'];
+  const { _resetModel } = await import('../server/api/ai/turbo.js'); _resetModel(); dailyOut = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'llama-3.3-70b-versatile'];
   const r = await post(body, cookie); assert.equal(r.status, 429); assert.equal(r.json.code, 'GroqDailyLimit'); assert.equal(r.json.retryAfterSec, 264); assert.match(r.json.error, /back in 4m 24s/);
   dailyOut = []; _resetModel();
 });

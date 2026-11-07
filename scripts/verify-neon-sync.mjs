@@ -13,7 +13,7 @@ globalThis.__nexusStore = {
   async list(prefix = '') { return [...rows.keys()].filter((key) => key.startsWith(prefix)); },
 };
 const { createServer } = await import('../tools/devserver.mjs');
-const { accountOf } = await import('../api/_lib/account.js');
+const { accountOf } = await import('../server/api/_lib/account.js');
 const sql = neon(process.env.DATABASE_URL);
 const server = createServer();
 await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve));
