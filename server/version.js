@@ -11,7 +11,7 @@ export default function handler(req, res) {
     deploymentId: BUILD.deployId || process.env.VERCEL_DEPLOYMENT_ID || process.env.RENDER_INSTANCE_ID || null,
     builtAt: BUILD.builtAt || null,
     env: BUILD.context || (process.env.RENDER_SERVICE_TYPE ? 'production' : (process.env.VERCEL_ENV || 'development')),
-    host: BUILD.context ? 'netlify' : 'local',
+    host: process.env.VERCEL ? 'vercel' : BUILD.context ? 'netlify' : 'local',
     serverTime: new Date().toISOString(),
   });
 }

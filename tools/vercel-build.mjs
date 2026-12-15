@@ -51,13 +51,14 @@ export default async function vercelApi(req, res) {
   external: ['@netlify/blobs'], legalComments: 'none',
   banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
 });
-fs.writeFileSync(path.join(fn, '.vc-config.json'), JSON.stringify({ runtime: 'nodejs22.x', handler: 'index.mjs', launcherType: 'Nodejs', shouldAddHelpers: false, maxDuration: 60 }, null, 2));
+fs.writeFileSync(path.join(fn, '.vc-config.json'), JSON.stringify({ runtime: 'nodejs22.x', handler: 'index.mjs', launcherType: 'Nodejs', shouldAddHelpers: false, maxDuration: 60, regions: ['fra1'] }, null, 2));
 fs.writeFileSync(path.join(fn, 'package.json'), '{"type":"module"}\n');
 
 const SEC = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY' };
 fs.writeFileSync(path.join(out, 'config.json'), JSON.stringify({
   version: 3,
   routes: [
+    { src: '^/(.*)$', headers: SEC, continue: true }, // same security headers on every path, like netlify.toml's /*
     { src: '^/api/(.*)$', dest: '/api?__nxroute=$1', headers: { 'Cache-Control': 'no-store' } },
     { src: '^/(deriv|capital|crypto)$', status: 308, headers: { Location: '/$1/' } },
     { src: '^/(deriv|capital|crypto)/$', dest: '/$1/index.html', headers: SEC },
