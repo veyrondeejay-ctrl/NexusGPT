@@ -371,3 +371,10 @@ Nexus Crypto shows "region block" (code `RegionBlocked`) rather than failing sil
   panel with a sticky header) → Nexus vs Turbo AI beside the Evidence lab → Shadow proof board (full width, scrolls inside)
   → by trade type / market / role (each scrolls inside). The page no longer grows with every trade.
 - Fixed: the Nexus vs Turbo AI table was hidden since the 2.0 redesign. Roles read "AI pick", "Probation"…
+
+### Vercel: permanent storage (v1.32.1)
+Vercel has no Netlify Blobs, so without a store every serverless instance forgets accounts and you get logged out
+constantly. Add **Upstash for Redis** from the Vercel Marketplace (Storage → Create → Upstash Redis → connect to the
+project). It sets `KV_REST_API_URL` and `KV_REST_API_TOKEN` (or `UPSTASH_REDIS_REST_URL/TOKEN`); Nexus picks them up
+automatically (`server/_lib/store.js`) and then reports `persistent: true`. Also set `NEXUS_ADMIN_PIN` and a long random
+`NEXUS_SESSION_SECRET`, then redeploy.
