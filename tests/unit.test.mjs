@@ -129,7 +129,7 @@ test('entry checks honour slots, trade cap and stop-loss room', () => {
   const st = S();
   const rs = createRiskState();
   assert.ok(checkEntry(st, rs, 0.35, 0).ok);
-  assert.equal(checkEntry(st, rs, 0.35, 3).reason, 'slots_full');
+  assert.equal(checkEntry(st, rs, 0.35, st.maxConcurrent ?? st.slots ?? 4).reason, 'slots_full');
   rs.sessionPL = -4.8;
   assert.equal(checkEntry(st, rs, 0.35, 0).reason, 'stop_loss_room');
   rs.sessionPL = -4; applyEntry(rs, 0.35); applyEntry(rs, 0.35);
@@ -144,7 +144,7 @@ test('settlement triggers target, stop and profit lock', () => {
   rs = createRiskState(); rs.sessionPL = 6.5; rs.peak = 6.5; applyEntry(rs, 4);
   assert.equal(applySettlement(st, rs, { profit: -4, stake: 4 }), 'profit_lock');
   rs = createRiskState();
-  for (let i = 0; i < 5; i++) { applyEntry(rs, 0.35); assert.equal(applySettlement(st, rs, { profit: -0.35, stake: 0.35 }), null); }
+  for (let i = 0; i < st.lossStreakStop - 1; i++) { applyEntry(rs, 0.35); assert.equal(applySettlement(st, rs, { profit: -0.35, stake: 0.35 }), null); }
   applyEntry(rs, 0.35); assert.equal(applySettlement(st, rs, { profit: -0.35, stake: 0.35 }), 'loss_streak');
 });
 

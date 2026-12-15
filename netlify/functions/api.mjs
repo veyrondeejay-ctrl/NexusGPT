@@ -30,6 +30,7 @@ import calendarRoute from '../../server/calendar.js';
 import accountStatus from '../../server/account/status.js';
 import accountUnlock from '../../server/account/unlock.js';
 import accountSync from '../../server/account/sync.js';
+import { syncReady, syncLease, syncTrades } from '../../server/_lib/sync.js';
 import accountLock from '../../server/account/lock.js';
 import accountAdmin from '../../server/account/admin.js';
 import accountInbox from '../../server/account/inbox.js';
@@ -45,6 +46,7 @@ export const ROUTES = {
   // This entry is the fallback if that edge function is ever disabled.
   'crypto/proxy': cryptoProxy, 'crypto/link': cryptoLink,
   'deriv/accounts': derivAccounts, 'deriv/otp': derivOtp, 'prefs': prefs, 'proof': proofRoute, 'ticks': ticksRoute, 'lessons': lessonsRoute, 'stats': statsRoute, 'support': supportRoute, 'signup': signupRoute, 'calendar': calendarRoute,
+  'sync/ready': syncReady, 'sync/lease': syncLease, 'sync/trades': syncTrades,
   'account/status': accountStatus, 'account/unlock': accountUnlock, 'account/sync': accountSync, 'account/lock': accountLock, 'account/admin': accountAdmin, 'account/inbox': accountInbox, 'account/owner': accountOwner,
 };
 
