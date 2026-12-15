@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 process.env.NEXUS_SESSION_SECRET = 'test-secret-that-is-long-enough';
 process.env.NEXUS_ACCOUNT_GATE = 'off'; // these tests cover the platform APIs; tests/account.api.test.mjs covers the PIN gate
 const { createServer } = await import('../tools/devserver.mjs');
-const { seal, unseal } = await import('../api/_lib/session.js');
-const { userKeyFrom } = await import('../api/prefs.js');
+const { seal, unseal } = await import('../server/_lib/session.js');
+const { userKeyFrom } = await import('../server/prefs.js');
 const realFetch = globalThis.fetch; let derivCalls = 0;
 globalThis.fetch = async (url, opts = {}) => {
   if (String(url).startsWith('http://localhost')) return realFetch(url, opts);

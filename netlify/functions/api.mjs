@@ -3,38 +3,38 @@
 // tools/devserver.mjs locally). This file adapts Netlify's standard Request/Response to that
 // style, so the handlers themselves didn't need to change. Routes are imported statically so
 // Netlify's bundler packs them all into this single function.
-import health from '../../api/health.js';
-import version from '../../api/version.js';
-import aiJev from '../../api/ai/jev.js';
-import aiGemini from '../../api/ai/gemini.js';
-import aiTurbo from '../../api/ai/turbo.js';
-import authLogout from '../../api/auth/logout.js';
-import authPat from '../../api/auth/pat.js';
-import authToken from '../../api/auth/token.js';
-import capitalLogin from '../../api/capital/login.js';
-import capitalLogout from '../../api/capital/logout.js';
-import capitalProxy from '../../api/capital/proxy.js';
-import capitalStatus from '../../api/capital/status.js';
-import cryptoProxy from '../../api/crypto/proxy.js';
-import cryptoLink from '../../api/crypto/link.js';
-import derivAccounts from '../../api/deriv/accounts.js';
-import derivOtp from '../../api/deriv/otp.js';
-import prefs from '../../api/prefs.js';
-import proofRoute from '../../api/proof.js';
-import ticksRoute from '../../api/ticks.js';
-import lessonsRoute from '../../api/lessons.js';
-import statsRoute from '../../api/stats.js';
-import supportRoute from '../../api/support.js';
-import signupRoute from '../../api/signup.js';
-import calendarRoute from '../../api/calendar.js';
-import accountStatus from '../../api/account/status.js';
-import accountUnlock from '../../api/account/unlock.js';
-import accountSync from '../../api/account/sync.js';
-import accountLock from '../../api/account/lock.js';
-import accountAdmin from '../../api/account/admin.js';
-import accountInbox from '../../api/account/inbox.js';
-import accountOwner from '../../api/account/owner.js';
-import { gate } from '../../api/_lib/account.js';
+import health from '../../server/health.js';
+import version from '../../server/version.js';
+import aiJev from '../../server/ai/jev.js';
+import aiGemini from '../../server/ai/gemini.js';
+import aiTurbo from '../../server/ai/turbo.js';
+import authLogout from '../../server/auth/logout.js';
+import authPat from '../../server/auth/pat.js';
+import authToken from '../../server/auth/token.js';
+import capitalLogin from '../../server/capital/login.js';
+import capitalLogout from '../../server/capital/logout.js';
+import capitalProxy from '../../server/capital/proxy.js';
+import capitalStatus from '../../server/capital/status.js';
+import cryptoProxy from '../../server/crypto/proxy.js';
+import cryptoLink from '../../server/crypto/link.js';
+import derivAccounts from '../../server/deriv/accounts.js';
+import derivOtp from '../../server/deriv/otp.js';
+import prefs from '../../server/prefs.js';
+import proofRoute from '../../server/proof.js';
+import ticksRoute from '../../server/ticks.js';
+import lessonsRoute from '../../server/lessons.js';
+import statsRoute from '../../server/stats.js';
+import supportRoute from '../../server/support.js';
+import signupRoute from '../../server/signup.js';
+import calendarRoute from '../../server/calendar.js';
+import accountStatus from '../../server/account/status.js';
+import accountUnlock from '../../server/account/unlock.js';
+import accountSync from '../../server/account/sync.js';
+import accountLock from '../../server/account/lock.js';
+import accountAdmin from '../../server/account/admin.js';
+import accountInbox from '../../server/account/inbox.js';
+import accountOwner from '../../server/account/owner.js';
+import { gate } from '../../server/_lib/account.js';
 
 export const ROUTES = {
   'health': health, 'version': version,

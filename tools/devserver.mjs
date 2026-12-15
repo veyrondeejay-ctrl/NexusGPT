@@ -26,15 +26,15 @@ export function createServer() {
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`);
     if (url.pathname.startsWith('/api/')) {
-      const file = path.join(root, url.pathname + '.js');
-      if (!file.startsWith(path.join(root, 'api')) || !fs.existsSync(file) || url.pathname.includes('/_lib/')) { res.statusCode = 404; return res.end('{"error":"Not found"}'); }
+      const file = path.join(root, 'server', url.pathname.replace(/^\/api\//, '') + '.js');
+      if (!file.startsWith(path.join(root, 'server')) || !fs.existsSync(file) || url.pathname.includes('/_lib/')) { res.statusCode = 404; return res.end('{"error":"Not found"}'); }
       let raw = '';
       for await (const chunk of req) raw += chunk;
       req.body = raw && (req.headers['content-type'] || '').includes('json') ? JSON.parse(raw) : raw;
       req.query = Object.fromEntries(url.searchParams);
       try {
         const mod = await import(pathToFileURL(file).href);
-        const { gate } = await import(pathToFileURL(path.join(root, 'api/_lib/account.js')).href);
+        const { gate } = await import(pathToFileURL(path.join(root, 'server/_lib/account.js')).href);
         const vr = vercelRes(res);
         if (await gate(url.pathname.replace(/^\/api\//, '').replace(/\/$/, ''), req, vr)) await mod.default(req, vr);
       } catch (e) { res.statusCode = 500; res.end(JSON.stringify({ error: e.message })); }

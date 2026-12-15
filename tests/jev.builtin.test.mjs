@@ -4,8 +4,8 @@ process.env.NEXUS_SESSION_SECRET = 'test-secret-that-is-long-enough';
 process.env.NEXUS_ACCOUNT_GATE = 'off'; // these tests cover the platform APIs; tests/account.api.test.mjs covers the PIN gate
 delete process.env.AI_GATEWAY_API_KEY; delete process.env.NEXUS_NO_BUILTIN_KEYS;
 const { createServer } = await import('../tools/devserver.mjs');
-const { seal } = await import('../api/_lib/session.js');
-const { BUILTIN } = await import('../api/_lib/builtin-keys.js');
+const { seal } = await import('../server/_lib/session.js');
+const { BUILTIN } = await import('../server/_lib/builtin-keys.js');
 const GW = BUILTIN.AI_GATEWAY_API_KEY; delete BUILTIN.OPENROUTER_API_KEY; // these tests exercise the Gateway key path
 const realFetch = globalThis.fetch; const auths = [];
 globalThis.fetch = async (url, opts = {}) => {

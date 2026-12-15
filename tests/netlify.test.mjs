@@ -17,8 +17,8 @@ const fn = (await import('../netlify/functions/api.mjs')).default;
 const { config: fnConfig } = await import('../netlify/functions/api.mjs');
 const edge = (await import('../netlify/edge-functions/bybit.js')).default;
 const { config: edgeConfig } = await import('../netlify/edge-functions/bybit.js');
-const { seal, sessionSecret } = await import('../api/_lib/session.js');
-const { sign } = await import('../api/_lib/bybit.js');
+const { seal, sessionSecret } = await import('../server/_lib/session.js');
+const { sign } = await import('../server/_lib/bybit.js');
 
 const call = (path, { method = 'GET', body, headers = {} } = {}) => fn(new Request(`https://nexus.netlify.app${path}`, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined }));
 const ecall = (path, { method = 'POST', body, headers = { 'X-Nexus': '1' } } = {}) => edge(new Request(`https://nexus.netlify.app${path}`, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined }));
@@ -128,12 +128,12 @@ await t('Keys on the site: Edge matches Node when NEXUS_SESSION_SECRET is set to
   assert.equal(st2.bybitConfigured, false, 'cookie sealed with another key is ignored');
 });
 await t('build script stamps the deploy and publishes only the public site', async () => {
-  const keep = fs.readFileSync('api/_lib/buildinfo.js', 'utf8');
+  const keep = fs.readFileSync('server/_lib/buildinfo.js', 'utf8');
   try {
     execFileSync('node', ['tools/netlify-build.mjs'], { env: { ...process.env, COMMIT_REF: 'abcdef1234567', CONTEXT: 'production', DEPLOY_ID: 'd1' } });
-    assert.match(fs.readFileSync('api/_lib/buildinfo.js', 'utf8'), /"commit":"abcdef1"/);
+    assert.match(fs.readFileSync('server/_lib/buildinfo.js', 'utf8'), /"commit":"abcdef1"/);
     for (const p of ['index.html', 'deriv/index.html', 'capital/index.html', 'crypto/index.html', 'js/app.js', 'css/nexus.css']) assert.ok(fs.existsSync(`dist/${p}`), p);
     for (const p of ['api', 'tests', 'tools', 'package.json', 'netlify.toml', 'README.md']) assert.ok(!fs.existsSync(`dist/${p}`), p);
-  } finally { fs.writeFileSync('api/_lib/buildinfo.js', keep); fs.rmSync('dist', { recursive: true, force: true }); }
+  } finally { fs.writeFileSync('server/_lib/buildinfo.js', keep); fs.rmSync('dist', { recursive: true, force: true }); }
 });
 console.log(`\n${n} Netlify tests passed`);

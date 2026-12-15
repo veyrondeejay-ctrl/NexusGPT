@@ -14,7 +14,7 @@ process.env.COMMIT_REF ||= process.env.VERCEL_GIT_COMMIT_SHA || '';
 process.env.DEPLOY_ID ||= process.env.VERCEL_DEPLOYMENT_ID || '';
 process.env.CONTEXT ||= process.env.VERCEL_ENV || '';
 process.env.URL ||= process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : '';
-await import(pathToFileURL(path.join(root, 'tools/netlify-build.mjs')).href); // → dist/ + api/_lib/buildinfo.js
+await import(pathToFileURL(path.join(root, 'tools/netlify-build.mjs')).href); // → dist/ + server/_lib/buildinfo.js
 
 const out = path.join(root, '.vercel/output');
 fs.rmSync(out, { recursive: true, force: true });

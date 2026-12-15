@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as T from '../capital/js/timing.js';
-import { loadCalendar } from '../api/calendar.js';
+import { loadCalendar } from '../server/calendar.js';
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('ok -', name); };
 const at = (iso) => Date.parse(iso);
 const ev = T.normaliseEvents([
