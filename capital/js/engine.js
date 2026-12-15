@@ -8,6 +8,7 @@ import { evaluateShot, MODES, STRATEGY_VERSION, TF_MS } from './shots.js';
 import { features } from './ind.js';
 import * as K from './risk.js';
 import { manage, excursion } from './manager.js';
+import * as T from './timing.js';
 import { DEFAULTS, RES_REFRESH, VERSION } from './config.js';
 import { askCapital, pickEngine, groqPace, reviewTrade } from '/js/turbo.js';
 import { lessons } from '/js/lessons.js';
@@ -123,9 +124,20 @@ export class CapEngine extends Emitter {
     every(20000, () => this.pollAccount());
     every(1000, () => this.refreshCandles());
     every(3000, () => this.turboTick());
+    every(30 * 60e3, () => this.loadCalendar());
     log.ok('capital', `Engine running · ${this.s.automation.toUpperCase()} mode · Nexus Shots ${STRATEGY_VERSION}`);
   }
   stop() { this.timers.forEach(clearInterval); this.timers = []; }
+  // High-impact news calendar (v2.5). If it can't be loaded, the news filter says so and trading carries on.
+  async loadCalendar() {
+    try {
+      const r = await fetch('/api/calendar', { credentials: 'same-origin' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+      this.events = T.normaliseEvents(j.events); this.calendarAt = Date.now(); this.calendarErr = null;
+      log.info('capital', `News calendar: ${this.events.length} high-impact events this week`);
+    } catch (e) { this.calendarErr = e.message; log.warn('capital', `News calendar unavailable (${e.message}) — the news filter is paused`); }
+  }
 
   async pollQuotes() {
     if (!this.markets.size) { if (Date.now() - (this._marketsTry || 0) > 15000) { await this.loadMarkets(); this.emit('change'); } return; }
@@ -363,6 +375,14 @@ export class CapEngine extends Emitter {
     const exp = K.exposureCheck(open, shot.epic, shot.dir, this.s.exposureCap); if (!exp.ok) reasons.push(exp.reason);
     const ft = K.failedThesis(this.thesis, shot); if (!ft.ok) reasons.push(ft.reason);
     const br = K.dailyBreaker(this.trades, bal, this.s.dailyLossPct); if (br.tripped) reasons.push('DAILY_LOSS_LIMIT');
+    // v2.5 — timing: news, rollover, weekend gap, thin FX hours, and overnight funding for SWING trades.
+    if (this.s.newsFilter) { const nb = T.newsBlock(shot.epic, this.events, Date.now(), { beforeMin: this.s.newsBeforeMin, afterMin: this.s.newsAfterMin }); if (!nb.ok) reasons.push(nb.reason); }
+    if (this.s.sessionFilter) { const w = T.entryWindow(shot.epic, shot.assetClass, shot.mode); if (!w.ok) reasons.push(w.reason); }
+    const mk0 = this.markets.get(shot.epic) || {};
+    if (shot.mode === 'SWING' && mk0.overnight) {
+      const f = T.fundingR({ rate: shot.dir > 0 ? mk0.overnight.long : mk0.overnight.short, price: shot.entry, risk: shot.risk });
+      if (f > this.s.maxFundingR) reasons.push('FUNDING_EATS_EDGE');
+    }
     const h = K.health(this.trades).find((x) => x.assetClass === shot.assetClass && x.mode === shot.mode && x.version === shot.version);
     if (h?.state === 'QUARANTINED') reasons.push('STRATEGY_QUARANTINED');
     const m = this.markets.get(shot.epic) || {};
@@ -432,7 +452,7 @@ export class CapEngine extends Emitter {
       const m = this.markets.get(shot.epic);
       const rules = { minDealSize: md.dealingRules?.minDealSize?.value, minSizeIncrement: md.dealingRules?.minSizeIncrement?.value, maxDealSize: md.dealingRules?.maxDealSize?.value };
       const dec = md.snapshot?.decimalPlacesFactor ?? 5;
-      Object.assign(m, { rules, marginPct: md.instrument?.marginFactorUnit === 'PERCENTAGE' ? md.instrument.marginFactor : 5, currency: md.instrument?.currency, decimals: dec, bid: num(md.snapshot?.bid), ask: num(md.snapshot?.offer), status: md.snapshot?.marketStatus });
+      Object.assign(m, { rules, marginPct: md.instrument?.marginFactorUnit === 'PERCENTAGE' ? md.instrument.marginFactor : 5, currency: md.instrument?.currency, decimals: dec, overnight: md.instrument?.overnightFee ? { long: num(md.instrument.overnightFee.longRate), short: num(md.instrument.overnightFee.shortRate) } : m.overnight, bid: num(md.snapshot?.bid), ask: num(md.snapshot?.offer), status: md.snapshot?.marketStatus });
       const fresh = evaluateShot(shot.epic, shot.mode, this.frames(shot.epic), m, { maxSpreadRisk: this.s.maxSpreadRisk, minScore: this.s.minScore, chaseATR: this.s.chaseATR });
       if (!manual && fresh.state !== 'PRIME') { this._telemetry(fresh, 'EXPIRED_AT_EXECUTION'); log.info('capital', `${shot.epic}: setup changed at the live price (${fresh.state} ${fresh.reasons?.join(',')}) — not executed`); return null; }
       const plan = fresh.state === 'PRIME' ? fresh : shot;
@@ -502,6 +522,14 @@ export class CapEngine extends Emitter {
       const ec = this.candles.get(`${p.epic}|${entryRes}`);
       const feat = ec?.length > 60 ? features(ec) : null;
       const scalp = plan.mode === 'SCALP';
+      // v2.5: flat before the rollover / weekend (DAY, SCALP); protect winners ahead of high-impact news.
+      const ac = this.markets.get(p.epic)?.assetClass;
+      const sx = this.s.flatBeforeRollover ? T.sessionExit(plan, ac) : null;
+      if (sx) { await this._act(p, plan, { type: 'CLOSE', reason: sx, R: ((p.dir > 0 ? p.bid : p.ask) - plan.entry) * plan.dir / plan.risk }); continue; }
+      if (this.s.newsProtect && T.nextEvent(p.epic, this.events, Date.now(), 10)) {
+        const R = ((p.dir > 0 ? p.bid : p.ask) - plan.entry) * plan.dir / plan.risk, be = plan.entry + plan.dir * Math.abs(p.ask - p.bid), cur = p.stopLevel ?? plan.stop;
+        if (R >= 1 && (be - cur) * plan.dir > 0) { await this._act(p, plan, { type: 'MOVE_STOP', level: be, reason: 'NEWS_PROTECT', R }); continue; }
+      }
       const act = manage(p, plan, mk, feat, scalp
         ? { beAtR: 0.8, lockAtR: 1.25, lockR: 0.5, trailAtR: 1.4, trailATR: 1, exhaustAtR: 0.8, maxHoldH: Math.max(5, Math.min(120, Number(this.s.scalpMaxHoldM) || 20)) / 60 }
         : { ...this.s.manager, maxHoldH: plan.mode === 'DAY' ? this.s.dayMaxHoldH : null });

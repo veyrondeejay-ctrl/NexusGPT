@@ -1,6 +1,6 @@
 // Nexus configuration. The app ID is the Deriv OAuth client_id and Deriv-App-ID.
 export const APP_ID = '34ev3fQ2Pzu1MnaQtHvuf';
-export const VERSION = '2.9.1';
+export const VERSION = '2.10.0';
 export const WS_PUBLIC = 'wss://api.derivws.com/trading/v1/options/ws/public';
 export const OAUTH_AUTHORIZE = 'https://auth.deriv.com/oauth2/auth';
 export const OAUTH_SCOPE = 'trade';
@@ -59,12 +59,12 @@ export const DEFAULT_SETTINGS = {
   confirmTrades: 30,       // live shadow trades needed to confirm a setup discovered on history
   proofConfidence: 95,     // proof confidence % (identical on demo and real)
   // Probation: opportunistic minimum-stake trades on setups profitable in shadow but not yet proven
-  probation: true,         // trial (probation) trades on the DEMO account
+  probation: false,        // trial (probation) trades on the DEMO account — off by default since v2.10 (demo = real logic)
   probationMinTrades: 40,  // shadow trades before probation is possible
   probationBudget: 1.5,    // max net loss from probation trades per session ($)
   probationStrikes: 3,     // consecutive real losses that bar a setup type from probation this session
   probationPerHour: 60,    // at most this many probation (trial) trades per hour (60 = effectively no cap, as before)
-  probationOnReal: true,   // trial (probation) trades on the REAL account
+  probationOnReal: false,  // trial (probation) trades on the REAL account — off by default since v2.10 (unproven = shadow only)
   rotateAfterLoss: true,
   rotateMode: 'both', // after a loss: 'both' = new market AND new trade type, 'market', 'type'
   cooldownSec: 120,
@@ -83,6 +83,11 @@ export const DEFAULT_SETTINGS = {
   strategiesOn: true,
   strategies: { trend: true, range: true, skew: true, hotcold: true, revert: true, streak: true, momentum: true, parityrun: true, rebound: true },
   strategyEdgePct: 0.5,
+  strategyProof: true,     // v2.10: a strategy setup must PROVE itself in shadow before it uses real stake
+  // Daily guard-rails (v2.10) — across all sessions of the day, on this device
+  dailyLossLimit: 10,      // stop starting sessions once today's net loss reaches this ($); 0 = off
+  maxSessionsPerDay: 6,    // sessions you can start per day; 0 = no limit
+  cooldownAfterStopMin: 30, // after a stop-loss / loss-streak stop, wait this many minutes before a new session
   // Adapt to balance: stake and the session's target / stop-loss follow the live balance (set when a session starts).
   smartStake: false,
   smartStakePct: 1,        // stake = this % of the balance (never below the minimum stake)

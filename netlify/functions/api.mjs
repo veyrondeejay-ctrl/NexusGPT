@@ -26,6 +26,7 @@ import lessonsRoute from '../../api/lessons.js';
 import statsRoute from '../../api/stats.js';
 import supportRoute from '../../api/support.js';
 import signupRoute from '../../api/signup.js';
+import calendarRoute from '../../api/calendar.js';
 import accountStatus from '../../api/account/status.js';
 import accountUnlock from '../../api/account/unlock.js';
 import accountSync from '../../api/account/sync.js';
@@ -43,7 +44,7 @@ export const ROUTES = {
   // On Netlify, /api/crypto/proxy is answered by the Bybit Edge Function first (non-US location).
   // This entry is the fallback if that edge function is ever disabled.
   'crypto/proxy': cryptoProxy, 'crypto/link': cryptoLink,
-  'deriv/accounts': derivAccounts, 'deriv/otp': derivOtp, 'prefs': prefs, 'proof': proofRoute, 'ticks': ticksRoute, 'lessons': lessonsRoute, 'stats': statsRoute, 'support': supportRoute, 'signup': signupRoute,
+  'deriv/accounts': derivAccounts, 'deriv/otp': derivOtp, 'prefs': prefs, 'proof': proofRoute, 'ticks': ticksRoute, 'lessons': lessonsRoute, 'stats': statsRoute, 'support': supportRoute, 'signup': signupRoute, 'calendar': calendarRoute,
   'account/status': accountStatus, 'account/unlock': accountUnlock, 'account/sync': accountSync, 'account/lock': accountLock, 'account/admin': accountAdmin, 'account/inbox': accountInbox, 'account/owner': accountOwner,
 };
 

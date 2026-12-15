@@ -154,7 +154,7 @@ t('digit contracts at several lengths get their own setups and names; settings m
   assert.ok(two.some((x) => x.key === 'DIGITEVEN|-|3' && x.label === 'Even 3t') && two.some((x) => x.key === 'DIGITEVEN|-|1' && x.label === 'Even'));
   assert.equal(new Set(two.map((x) => x.key)).size, two.length, 'keys unique');
   const old = sanitize({ digitDuration: 3, probation: true, probationOnReal: false, seedPages: 2 });
-  assert.deepEqual(old.digitDurations, [3]); assert.equal(old.probation, true); assert.equal(old.probationOnReal, true); assert.equal(old.probationPerHour, 60); assert.equal(old.seedPages, 4);
+  assert.deepEqual(old.digitDurations, [3]); assert.equal(old.probation, false); assert.equal(old.probationOnReal, false); assert.equal(old.strategyProof, true); // v2.10: unproven = shadow only assert.equal(old.probationPerHour, 60); assert.equal(old.seedPages, 4);
   const cur = sanitize({ ...old, probation: true, probationOnReal: false }); // after migrating, the user's own choice sticks
   assert.equal(cur.probation, true); assert.equal(cur.probationOnReal, false);
 });
@@ -240,3 +240,30 @@ t('history replay speed: every setup on every tick for 11,200 ticks', () => {
   console.log(`   one market: ${(ms / 1000).toFixed(1)}s → 13 markets ≈ ${(ms * 13 / 1000).toFixed(0)}s (runs in the background)`);
 });
 console.log(`\n${n} tests passed`);
+
+// ---------- v2.10: strategy proof gate + daily guard-rails
+const { strategyGate } = await import('../js/strategy-gate.js');
+const Rk = await import('../js/risk.js');
+t('strategy gate: unproven strategy setups stay in shadow; proven ones trade; losing ones are benched', () => {
+  const base = { breakeven: 0.52, n: 10, winRate: 0.6, netPerStake: 0.1, lb: 0.4, proven: false, status: 'PROVING' };
+  assert.equal(strategyGate({ rec: base, evCons: 0.05 }).trade, false);
+  assert.equal(strategyGate({ rec: base, evCons: 0.05 }).state, 'PROVING');
+  assert.equal(strategyGate({ rec: { ...base, n: 80, winRate: 0.45, netPerStake: -0.12 }, evCons: 0.05 }).state, 'BENCHED');
+  assert.equal(strategyGate({ rec: { ...base, n: 200, lb: 0.55, proven: true, status: 'PROVEN' }, evCons: 0.03 }).trade, true);
+  assert.equal(strategyGate({ rec: { ...base, n: 200, lb: 0.521, proven: true, status: 'PROVEN' }, evCons: 0.03, edgePct: 0.5 }).state, 'WATCH');
+  assert.equal(strategyGate({ rec: base, evCons: 0.05, requireProof: false }).trade, true); // old behaviour when switched off
+});
+t('daily guard-rails: loss limit, sessions per day, rest after a stop, new day resets', () => {
+  const S = { dailyLossLimit: 10, maxSessionsPerDay: 2, cooldownAfterStopMin: 30 };
+  const t0 = new Date(2026, 11, 15, 10, 0).getTime();
+  let d = Rk.dailySession(null, t0);
+  assert.equal(Rk.dailyCheck(S, d, t0).ok, true);
+  d = Rk.dailyAdd(d, -4, t0); assert.equal(Rk.dailyRoom(S, d, t0), 6);
+  d = Rk.dailyStopped(d, 'stop_loss', t0);
+  const c = Rk.dailyCheck(S, d, t0 + 10 * 60e3); assert.equal(c.reason, 'cooldown'); assert.equal(c.waitMin, 20);
+  assert.equal(Rk.dailyCheck(S, d, t0 + 31 * 60e3).ok, true);
+  d = Rk.dailySession(d, t0 + 31 * 60e3); assert.equal(Rk.dailyCheck(S, d, t0 + 40 * 60e3).reason, 'daily_sessions');
+  d = Rk.dailyAdd({ ...d, sessions: 0 }, -6, t0); assert.equal(Rk.dailyCheck(S, d, t0 + 40 * 60e3).reason, 'daily_loss');
+  assert.equal(Rk.dailyCheck(S, d, new Date(2026, 11, 16, 9).getTime()).ok, true); // tomorrow
+  assert.equal(Rk.dailyRoom({ dailyLossLimit: 0 }, d, t0), Infinity);
+});

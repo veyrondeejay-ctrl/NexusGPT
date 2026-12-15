@@ -1,4 +1,4 @@
-export const VERSION = '2.4.0';
+export const VERSION = '2.5.0';
 export const DEFAULT_WATCHLIST = ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'GOLD', 'SILVER', 'OIL_CRUDE', 'US500', 'US100', 'US30', 'DE40', 'UK100', 'BTCUSD', 'ETHUSD'];
 export const RES_REFRESH = { MINUTE: 60e3, MINUTE_5: 150e3, MINUTE_15: 300e3, HOUR: 900e3, HOUR_4: 1800e3 };
 export const DEFAULTS = {
@@ -21,4 +21,12 @@ export const DEFAULTS = {
   turbo: false,            // Turbo AI takeover: the AI opens and closes trades (through the risk engine)
   turboEngine: 'both',     // both (Jev shortlists, Groq decides) | jev | groq | split (each trades on its own)
   turboEveryS: 20,
+  // v2.5 — when to trade (see timing.js)
+  newsFilter: true,        // no new entries 30 min before / after high-impact news for the market's currencies
+  newsBeforeMin: 30,
+  newsAfterMin: 30,
+  newsProtect: true,       // a winning trade (≥ 1R) moves its stop to break-even 10 min before such news
+  sessionFilter: true,     // no new entries in the daily rollover, before the weekend gap, or FX day trades off-hours
+  flatBeforeRollover: true,// DAY / SCALP trades close at 20:40 UTC instead of paying overnight funding
+  maxFundingR: 0.25,       // a SWING trade's expected 3-night funding may cost at most this share of its risk
 };

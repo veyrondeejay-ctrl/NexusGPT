@@ -47,7 +47,7 @@ process.env.NEXUS_ACCOUNT_GATE = 'off'; // these tests cover the platform APIs; 
 });
 await t('/api/version reports the new versions + no-store', async () => {
   const r = await call('/api/version'); const v = await r.json();
-  assert.equal(r.status, 200); assert.equal(v.platform, '1.31.0'); assert.equal(v.deriv, '2.9.0'); assert.equal(r.headers.get('cache-control'), 'no-store');
+  assert.equal(r.status, 200); assert.equal(v.platform, '1.32.0'); assert.equal(v.deriv, '2.10.0'); assert.equal(r.headers.get('cache-control'), 'no-store');
 });
 await t('logout sends every cookie chunk as its own Set-Cookie header', async () => {
   const r = await call('/api/auth/logout', { method: 'POST', body: {}, headers: { 'X-Nexus': '1' } });

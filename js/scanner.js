@@ -12,6 +12,7 @@ import { lastDigit } from './stats.js';
 import { buildSpecs, evaluateSymbol, scoreCandidate, provisionalRatio, resolveOutcome } from './analysis.js';
 import { ProofBook, zCorrected } from './proof.js';
 import { evaluateStrategies, STRATEGY_NAME } from './strategies.js';
+import { strategyGate } from './strategy-gate.js';
 import { sleep } from './util.js';
 
 const SHADOW_MAX = 6000;
@@ -218,10 +219,15 @@ export class Scanner extends Emitter {
       if (!this.market.supports(symbol, sp.type) || this.unsupported.has(`${symbol}|${sp.key}`)) continue;
       const { ratio, provisional } = this.ratioFor(symbol, sp);
       const sk = `S:${g.strat}|${sp.key}`;
-      const rec = this.proofStrat.stats(sk, { minN: 30, liveRatio: provisional ? null : ratio, z: 1.2816 });
-      const be = 1 / ratio, benched = rec.n >= 30 && rec.netPerStake < 0 && rec.winRate < be;
+      // v2.10: strategies need their own PROVEN shadow record (corrected for every strategy setup being tested) before
+      // they use real stake — before, they traded unless already losing, which leaked money on fair ticks.
+      const zS = zCorrected(this.confidence(), Math.max(1, this.proofStrat.book.size));
+      const rec = this.proofStrat.stats(sk, { minN: s.strategyProof === false ? 30 : s.proofMinTrades, liveRatio: provisional ? null : ratio, z: s.strategyProof === false ? 1.2816 : zS, confirmN: s.confirmTrades });
+      const be = 1 / ratio;
       const evCons = g.pCons * ratio - 1, payoutOk = ratio - 1 >= 0.05 - 1e-9;
-      const state = !g.agree ? 'IDLE' : !payoutOk ? 'LOW_PAY' : benched ? 'BENCHED' : evCons * 100 < s.strategyEdgePct ? 'WATCH' : 'SIGNAL';
+      const gate = strategyGate({ rec: { ...rec, breakeven: be }, evCons, edgePct: s.strategyEdgePct, requireProof: s.strategyProof !== false });
+      const benched = gate.state === 'BENCHED';
+      const state = !g.agree ? 'IDLE' : !payoutOk ? 'LOW_PAY' : provisional && gate.trade ? 'WATCH' : gate.state;
       const c = {
         key: `${symbol}|${sk}`, symbol, spec: sp, strat: g.strat, stratName: STRATEGY_NAME[g.strat] || g.strat, state, reason: g.reason, ratio, provisional, payoutOk,
         pCons: g.pCons, pSig: g.pCons, proofLb: g.pCons, proofWin: rec.n ? rec.winRate : null, proofN: rec.n, proofNet: rec.netPerStake, proofStatus: benched ? 'BENCHED' : rec.status, proofLevel: 'strategy',

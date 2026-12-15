@@ -55,10 +55,12 @@ export class Engine extends Emitter {
   // Effective settings: with "Adapt to balance" on, the session's stake, target and stop-loss come from the balance at
   // the session's start (kept fixed for the session); off, your own inputs are used as they are.
   get s() {
-    const b = this.settingsStore.get(), m = this.session?.smart;
-    if (!b.smartStake || !m) return b;
-    if (this._sEff?.b === b && this._sEff.m === m) return this._sEff.v;
-    const v = { ...b, ...m }; this._sEff = { b, m, v }; return v;
+    const b = this.settingsStore.get(), m = this.session?.smart, cap = this.session?.capStop;
+    if ((!b.smartStake || !m) && !(cap >= 0)) return b;
+    if (this._sEff?.b === b && this._sEff.m === m && this._sEff.cap === cap) return this._sEff.v;
+    const v = { ...b, ...(b.smartStake && m ? m : {}) };
+    if (cap >= 0 && cap < v.stopLoss) v.stopLoss = cap; // never risk more today than the daily loss limit has left
+    this._sEff = { b, m, cap, v }; return v;
   }
   smartFor(balance) {
     const b = this.settingsStore.get(); if (!b.smartStake || !(balance > 0)) return null;
@@ -70,9 +72,15 @@ export class Engine extends Emitter {
   }
   get rs() { return this.session?.rs || null; }
 
+  // Daily guard-rails (v2.10): one record per account type per day, kept on this device.
+  get daily() { try { return R.freshDay(JSON.parse(localStorage.getItem(`nexus.daily.${this.conn.type}`) || 'null')); } catch { return R.freshDay(null); } }
+  set daily(v) { try { localStorage.setItem(`nexus.daily.${this.conn.type}`, JSON.stringify(v)); } catch { /* */ } }
+
   newSession() {
     const type = this.conn.type;
     this.session = { id: uid('S'), startedAt: new Date().toISOString(), accountType: type, rs: R.createRiskState(), settingsHash: this.settingsStore.hash(), smart: this.smartFor(this.conn.balance) };
+    const room = R.dailyRoom(this.settingsStore.get(), this.daily);
+    if (Number.isFinite(room)) { this.session.capStop = room; if (room < (this.session.smart?.stopLoss ?? this.settingsStore.get().stopLoss)) log.info('risk', `Daily guard: this session's stop-loss is capped at −$${room.toFixed(2)} (what today's loss limit has left)`); }
     if (this.session.smart) log.info('risk', `Adapt to balance: stake $${this.session.smart.stake}, target +$${this.session.smart.takeProfit}, stop −$${this.session.smart.stopLoss} (from a $${this.session.smart.from} balance)`);
     this.window = null;
     this.cooldowns.clear();
@@ -84,7 +92,16 @@ export class Engine extends Emitter {
 
   start() {
     if (!this.conn.connected) { log.warn('engine', 'Connect a Deriv account before starting'); return false; }
-    if (!this.session || this.session.rs.stopped || this.session.accountType !== this.conn.type) this.newSession();
+    const fresh = !this.session || this.session.rs.stopped || this.session.accountType !== this.conn.type;
+    if (fresh) {
+      const g = R.dailyCheck(this.s, this.daily);
+      if (!g.ok) {
+        const msg = g.reason === 'cooldown' ? `${R.DAILY_LABEL.cooldown} — ${g.waitMin} min left` : R.DAILY_LABEL[g.reason];
+        log.warn('engine', `Not starting: ${msg}`, g); this.lastGuard = msg; this.emit('change'); return false;
+      }
+      this.newSession(); this.daily = R.dailySession(this.daily);
+    }
+    this.lastGuard = null;
     this.running = true;
     this.lastBlock = null;
     const sum = this.scanner.summary();
@@ -100,6 +117,7 @@ export class Engine extends Emitter {
     this.running = false;
     this.window = null;
     if (this.session && !this.session.rs.stopped && reason !== 'manual') this.session.rs.stopped = reason;
+    if (['stop_loss', 'loss_streak', 'daily_loss', 'room'].includes(reason)) this.daily = R.dailyStopped(this.daily, reason === 'room' ? 'stop_loss' : reason);
     if (was) {
       const label = R.STOP_LABEL[reason] || reason;
       (reason === 'target' ? log.ok : reason === 'manual' ? log.info : log.warn).call(log, 'engine', `Automation stopped — ${label}`, { sessionPL: this.rs?.sessionPL, open: this.open.size });
@@ -217,6 +235,7 @@ export class Engine extends Emitter {
   waitReason() {
     const s = this.s, sc = this.scanner, pc = (x) => `${(x * 100).toFixed(1)}%`;
     if (!this.conn.connected) return { tone: 'bad', text: 'Link your Deriv account to start' };
+    if (!this.running && this.lastGuard) return { tone: 'warn', text: this.lastGuard };
     if (!this.running) return { tone: 'idle', text: this.rs?.stopped ? `Stopped — ${R.STOP_LABEL[this.rs.stopped] || this.rs.stopped}` : 'Automation is stopped' };
     if (!this.reconciled) return { tone: 'warn', text: 'Checking open contracts before trading' };
     if (this.buying) return { tone: 'ok', text: 'Placing a trade' };
@@ -709,6 +728,10 @@ export class Engine extends Emitter {
     if (sameSession) {
       stop = R.applySettlement(this.s, this.rs, { profit, stake: trade.stake, recoveryStep: trade.recovery_step });
       trade.session_pl_after = this.rs.sessionPL;
+    }
+    if (trade.role !== 'manual') {
+      this.daily = R.dailyAdd(this.daily, profit);
+      if (!stop && sameSession && this.s.dailyLossLimit > 0 && -this.daily.net >= this.s.dailyLossLimit - 1e-9) { stop = 'daily_loss'; this.rs.stopped = this.rs.stopped || 'daily_loss'; }
     }
     if (trade.role === 'turbo' && sameSession) this.rs.turboNet = round2((this.rs.turboNet || 0) + profit);
     if (trade.family === 'accu' && profit > 0 && trade.stake > 0) this.scanner.recordAccuFill(trade.spec_key || `ACCU|g${Math.round(Number(trade.growth_rate) * 100)}|tp${Math.round((Number(trade.take_profit) / trade.stake) * 100)}`, (trade.stake + profit) / trade.stake);

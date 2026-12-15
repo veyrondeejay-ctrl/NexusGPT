@@ -1,4 +1,4 @@
-# Nexus · by Prompt Trader — platform v1.25.0
+# Nexus · by Prompt Trader — platform v1.32.0
 
 Static site + one Netlify Function (all of `/api/*`) + one Netlify Edge Function (the Bybit proxy).
 Runs entirely on Netlify's free plan. No other host needed.
@@ -41,7 +41,21 @@ Nexus Crypto shows "region block" (code `RegionBlocked`) rather than failing sil
 - `tests/` — `node tests/pure.test.mjs`, `node tests/api.test.mjs`
 
 ## Local
-`NEXUS_SESSION_SECRET=dev-secret-at-least-16 node tools/devserver.mjs` → http://localhost:3000/?sim=1
+1. `cp .env.example .env` and put your own keys in `.env` (git-ignored): `GROQ_API_KEY`, `OPENROUTER_API_KEY` (Jev), optional `GEMINI_API_KEY`.
+2. `npm run ai-check` — checks the Groq and OpenRouter keys (no trading).
+3. `npm run local` → http://localhost:3000 — Binary: `/deriv/?sim=1` (simulator) or sign in with a Deriv **demo** API token;
+   CFDs: `/capital/?sim=1` or connect a Capital.com **demo** API key. (Deriv OAuth needs the Netlify URL; the token works locally.)
+4. `npm run backtest` — replays the strategies on fair random ticks and compares the old and new strategy gate.
+
+## v1.32.0 — Binary v2.10.0 · CFDs v2.5.0: stop the leaks
+- Binary: strategy signals must PROVE their own shadow record (95%, corrected for every strategy setup tested) before
+  using real stake. Before, they traded unless already losing. Backtest on fair ticks (3 × 4 markets × 30,000 ticks):
+  old gate placed 1,760–1,984 trades at −3.4% to −7.3% per $1 (−$24 to −$47 at $0.35); new gate placed none.
+- Binary: trial (probation) trades off by default on Demo and Real (same logic on both). They keep shadow-trading free.
+- Binary: daily guard-rails — daily loss limit (caps each session's stop-loss), sessions per day, rest after a stop.
+- CFDs: news filter (Forex Factory high-impact calendar via `/api/calendar`), winners to break-even before news,
+  market-hours filter (rollover 20:45–22:15 UTC, weekend gap, thin FX hours), DAY/SCALP flat before the rollover,
+  SWING trades refused when 3 nights of funding would eat over 25% of the risk.
 
 ## v1.1.0 — shadow-first engine
 - Shadow-first gate: every signal is traded virtually at Deriv's live payout; a setup trades real money only

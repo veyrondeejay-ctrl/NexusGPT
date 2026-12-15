@@ -536,10 +536,19 @@ function renderAutomation(el, c) {
           <div class="field"><label for="f-proofConfidence">Confidence</label><select class="input" id="f-proofConfidence" data-set="proofConfidence">${[85, 90, 95, 97.5, 99].map((v) => `<option value="${v}" ${s.proofConfidence === v ? 'selected' : ''}>${v}%</option>`).join('')}</select><span class="hint">Same on demo and real</span></div>
         </div>
       </div>
+      <div class="card"><div class="head"><div><div class="lbl">Daily guard-rails · v2.10</div><h3>Limits across the whole day</h3></div></div>
+        <p class="cap" style="margin:0 0 10px">Each session has its own target and stop. These limits add up every session of the day (Demo and Real counted separately), so a bad day can't turn into a wiped account. Today: <b class="mono" id="g-today"></b></p>
+        <div class="grid g3">
+          ${numField(s, 'dailyLossLimit', 'Daily loss limit ($)', '0 = off · caps each session\'s stop-loss too')}
+          ${numField(s, 'maxSessionsPerDay', 'Sessions per day', '0 = no limit', '1')}
+          ${numField(s, 'cooldownAfterStopMin', 'Rest after a stop (min)', 'After a stop-loss or losing streak', '1')}
+        </div>
+        ${toggle(s, 'strategyProof', 'Strategies must prove themselves first', 'On (recommended): a strategy signal uses real stake only after its own shadow record is proven, like every other setup.')}
+      </div>
       <div class="card adm-only"><div class="head"><div><div class="lbl">Probation</div><h3>Opportunistic trades while proving</h3></div></div>
         <p class="cap" style="margin:0 0 10px">Minimum-stake trial trades on setups whose shadow record is currently profitable but not yet fully proven — how Nexus traded on its own before the AI picks. No bursts, no recovery.</p>
-        ${toggle(s, 'probation', 'Trial trades on Demo', 'On by default.')}
-        ${toggle(s, 'probationOnReal', 'Trial trades on Real', 'On by default — real money, at the minimum stake, within the budget below.')}
+        ${toggle(s, 'probation', 'Trial trades on Demo', 'Off by default since v2.10 — unproven setups lose on average; they keep shadow-trading for free.')}
+        ${toggle(s, 'probationOnReal', 'Trial trades on Real', 'Off by default — real money on setups that have not proven an edge yet.')}
         <div class="grid g3" style="margin-top:12px">
           ${numField(s, 'probationMinTrades', 'Shadow trades first', '', '1')}
           ${numField(s, 'probationBudget', 'Loss budget per session ($)', 'Then proven setups only')}
@@ -592,7 +601,7 @@ function renderAutomation(el, c) {
         <div class="lbl" style="margin:14px 0 6px">Worst-case ladder</div><div id="a-ladder"></div>
       </div>
       <div class="card adm-only"><div class="head"><div><div class="lbl">Strategies</div><h3>How Nexus finds trades</h3></div></div>
-        ${toggle(s, 'strategiesOn', 'Trade strategy signals', 'Each strategy picks its setup on older ticks and must be confirmed on newer ticks it never saw. Nexus trades a signal at your stake when its cautious win rate beats the live payout\'s break-even. Each one is shadow-tracked; a losing strategy is benched automatically.')}
+        ${toggle(s, 'strategiesOn', 'Trade strategy signals', 'Each strategy picks its setup on older ticks and must be confirmed on newer ticks it never saw. Every signal is shadow-traded first; a strategy setup uses your stake only once its own shadow record is proven (v2.10), and a losing one is benched automatically.')}
         <div class="stack" style="margin-top:10px;gap:6px">${(() => { const bd = c.scanner.strategyBoard(); return STRATEGIES.map((st) => { const r = bd.by.get(st.id), l = bd.live[st.id] || {}; const on = s.strategies[st.id] !== false; return `<label class="check ${on ? 'on' : ''}" style="align-items:flex-start"><input type="checkbox" data-strat="${st.id}" ${on ? 'checked' : ''}><div style="flex:1"><b>${esc(st.name)}</b><span>${esc(st.desc)}</span><span class="dim" style="display:block;margin-top:4px">${r && r.n ? `Backtest + shadow: ${r.n.toLocaleString()} signals (${r.live} live) · ${Math.round((100 * r.wins) / r.n)}% won · ${r.net >= 0 ? '+' : ''}${((r.net / r.n) * 100).toFixed(1)}¢ per $1` : 'No results yet — backtested at the next history replay'}${l.signal ? ` · <b class="up">${l.signal} signal${l.signal > 1 ? 's' : ''} now</b>` : ''}${l.benched ? ` · ${l.benched} benched` : ''}</span></div></label>`; }).join(''); })()}</div>
         <div class="grid g2" style="margin-top:10px">${numField(s, 'strategyEdgePct', 'Minimum edge (%)', 'Cautious win rate × payout must beat break-even by this much. 0.5 = v1.1.2.')}</div>
       </div>
@@ -636,6 +645,7 @@ function renderAutomation(el, c) {
     } catch (e) { c.toast(`Couldn't save the key: ${e.message}`, 'loss'); }
   };
   el.querySelector('#a-probe').onclick = () => { c.scanner.runStakeProbe(); c.toast('Stake probe running — about 20 seconds'); };
+  { const t = el.querySelector('#g-today'); if (t) { let d = null; try { d = JSON.parse(localStorage.getItem(`nexus.daily.${c.conn.type}`) || 'null'); } catch { /* */ } const k = new Date(); const day = `${k.getFullYear()}-${String(k.getMonth() + 1).padStart(2, '0')}-${String(k.getDate()).padStart(2, '0')}`; const ok = d && d.day === day; t.textContent = `${c.conn.type || 'demo'} · net ${ok ? (d.net >= 0 ? '+' : '−') + '$' + Math.abs(d.net).toFixed(2) : '$0.00'} · ${ok ? d.sessions : 0} session(s)`; } }
   el.querySelector('#a-resetproof').onclick = async () => { if (await c.confirmModal({ title: 'Reset the shadow record?', body: 'All setups go back to proving from zero. Use this after big settings changes.', confirm: 'Reset', danger: true })) { c.scanner.resetProof(); c.dirty(); } };
   el.querySelector('#a-reset').onclick = async () => { if (await c.confirmModal({ title: 'Reset trading settings?', body: 'Stake $0.35, target $10, stop $5, 4 slots and all other defaults.', confirm: 'Reset' })) { c.settings.reset(); renderAutomation(el, c); c.dirty(); } };
 }
