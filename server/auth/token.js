@@ -1,6 +1,6 @@
 // Exchange an OAuth authorization code (PKCE) for tokens and store them in the encrypted cookie.
 import { guard, readBody, setSession, sendError } from '../_lib/session.js';
-import { APP_ID, TOKEN_URL, timedFetch, callDeriv, derivLabel } from '../_lib/deriv.js';
+import { OAUTH_APP_ID, TOKEN_URL, timedFetch, callDeriv, derivLabel } from '../_lib/deriv.js';
 import { userKeyFrom } from '../prefs.js';
 import { bindLogin } from '../_lib/account.js';
 
@@ -14,7 +14,7 @@ export default async function handler(req, res) {
     try { ru = new URL(redirect_uri); } catch { return res.status(400).json({ error: 'Invalid redirect_uri' }); }
     if (ru.host !== host) return res.status(400).json({ error: 'redirect_uri must point to this site' });
 
-    const body = new URLSearchParams({ grant_type: 'authorization_code', client_id: APP_ID, code, redirect_uri, code_verifier });
+    const body = new URLSearchParams({ grant_type: 'authorization_code', client_id: OAUTH_APP_ID, code, redirect_uri, code_verifier });
     const r = await timedFetch(TOKEN_URL, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.access_token) {

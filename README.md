@@ -17,7 +17,7 @@ Deploy from Git — Netlify's drag-and-drop ("Netlify Drop") only publishes stat
    | `BYBIT_API_KEY`, `BYBIT_API_SECRET`, `BYBIT_MODE` | optional — Nexus Crypto | normally linked on the site instead (Nexus Crypto → Keys) |
    | `NEXUS_SESSION_SECRET` | optional | only if you want your own cookie key; otherwise it is derived from the API keys above |
    After changing variables: Deploys → Trigger deploy.
-4. Deriv developer dashboard → app `34ev3fQ2Pzu1MnaQtHvuf` → add the OAuth redirect URL
+4. Deriv developer dashboard → OAuth app `347DaO3F6bSt59XyHp7JP` → add the OAuth redirect URL
    `https://<your-site>.netlify.app/` (exact, trailing slash). Token (PAT) sign-in works without this.
 5. Check: open `/api/version` — it shows the versions and the build (first 7 characters of the Git commit).
    The same build appears on the landing page footer and on each panel's version badge.

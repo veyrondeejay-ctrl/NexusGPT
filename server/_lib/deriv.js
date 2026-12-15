@@ -1,5 +1,6 @@
 // Server-side calls to the Deriv REST API with automatic OAuth refresh.
-export const APP_ID = '34ev3fQ2Pzu1MnaQtHvuf';
+export const APP_ID = '34ev3fQ2Pzu1MnaQtHvuf'; // Deriv-App-ID for API-token (PAT) links
+export const OAUTH_APP_ID = '347DaO3F6bSt59XyHp7JP'; // OAuth client_id for "Sign in with Deriv"
 export const API = 'https://api.derivws.com';
 export const TOKEN_URL = 'https://auth.deriv.com/oauth2/token';
 const TIMEOUT_MS = 8000;
@@ -16,7 +17,7 @@ export async function timedFetch(url, opts = {}) {
 
 export async function refreshOAuth(session) {
   if (session.kind !== 'oauth' || !session.rt) return null;
-  const body = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: session.rt, client_id: APP_ID });
+  const body = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: session.rt, client_id: OAUTH_APP_ID });
   let r;
   try { r = await timedFetch(TOKEN_URL, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body }); } catch { return null; }
   const j = await r.json().catch(() => ({}));

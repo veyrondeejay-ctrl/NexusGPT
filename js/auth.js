@@ -1,6 +1,6 @@
 // Browser side of sign-in. Tokens never touch page scripts: the server keeps them
 // in an encrypted HttpOnly cookie. This module only starts flows and calls /api.
-import { APP_ID, OAUTH_AUTHORIZE, OAUTH_SCOPE, REDIRECT_PATH, API_BASE } from './config.js';
+import { APP_ID, OAUTH_APP_ID, OAUTH_AUTHORIZE, OAUTH_SCOPE, REDIRECT_PATH, API_BASE } from './config.js';
 import { log } from './log.js';
 
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -39,7 +39,7 @@ export async function startOAuth(remember) {
   const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
   const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
   sessionStorage.setItem('nexus.pkce', JSON.stringify({ verifier, state, remember: !!remember, t: Date.now() }));
-  const q = new URLSearchParams({ response_type: 'code', client_id: APP_ID, redirect_uri: redirectUri(), scope: OAUTH_SCOPE, state, code_challenge: challenge, code_challenge_method: 'S256' });
+  const q = new URLSearchParams({ response_type: 'code', client_id: OAUTH_APP_ID, redirect_uri: redirectUri(), scope: OAUTH_SCOPE, state, code_challenge: challenge, code_challenge_method: 'S256' });
   log.info('auth', 'Redirecting to Deriv sign-in', { redirect_uri: redirectUri() });
   location.assign(`${OAUTH_AUTHORIZE}?${q}`);
 }

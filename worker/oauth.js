@@ -2,7 +2,7 @@
 // header, so it cannot exchange an authorization code redirected back to this Site.
 const DERIV_AUTH = 'https://auth.deriv.com/oauth2/token';
 const DERIV_API = 'https://api.derivws.com';
-const DERIV_APP = '34ev3fQ2Pzu1MnaQtHvuf';
+const DERIV_APP = '347DaO3F6bSt59XyHp7JP'; // OAuth client_id
 const DERIV_COOKIE = 'nexus_deriv_oauth';
 const enc64 = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const dec64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - s.length % 4) % 4)), x => x.charCodeAt(0));

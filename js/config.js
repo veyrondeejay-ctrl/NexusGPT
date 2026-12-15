@@ -1,5 +1,6 @@
 // Nexus configuration. The app ID is the Deriv OAuth client_id and Deriv-App-ID.
-export const APP_ID = '34ev3fQ2Pzu1MnaQtHvuf';
+export const APP_ID = '34ev3fQ2Pzu1MnaQtHvuf'; // Deriv-App-ID for API-token (PAT) links
+export const OAUTH_APP_ID = '347DaO3F6bSt59XyHp7JP'; // Deriv OAuth client_id for "Sign in with Deriv"
 export const VERSION = '2.10.0';
 export const WS_PUBLIC = 'wss://api.derivws.com/trading/v1/options/ws/public';
 export const OAUTH_AUTHORIZE = 'https://auth.deriv.com/oauth2/auth';
