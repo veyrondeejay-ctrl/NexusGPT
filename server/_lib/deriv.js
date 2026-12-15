@@ -27,7 +27,7 @@ export async function refreshOAuth(session) {
 
 function headersFor(session, hasBody) {
   const h = { Authorization: `Bearer ${session.at}` };
-  if (session.kind === 'pat') h['Deriv-App-ID'] = APP_ID;
+  if (session.kind === 'pat') h['Deriv-App-ID'] = session.appId || APP_ID;
   if (hasBody) h['Content-Type'] = 'application/json';
   return h;
 }
@@ -53,7 +53,7 @@ export async function callDeriv(session, method, path, body) {
 export function derivErrorMessage(json, status) {
   const e = json?.errors?.[0];
   if (e?.message) return e.message;
-  if (status === 401) return 'Deriv rejected the login. Sign in again.';
+  if (status === 401) return 'Deriv rejected this token. Make sure it is a new-style token created at home.deriv.com/dashboard/profile/api-tokens (Read + Trade), copied in full with no spaces.';
   if (status === 403) return 'This token is missing the "trade" permission.';
   return `Deriv returned status ${status}`;
 }
