@@ -2,6 +2,7 @@
 // in an encrypted HttpOnly cookie. This module only starts flows and calls /api.
 import { APP_ID, OAUTH_APP_ID, OAUTH_AUTHORIZE, OAUTH_SCOPE, REDIRECT_PATH, API_BASE } from './config.js';
 import { log } from './log.js';
+import { askPin } from './pin-dialog.js';
 
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
@@ -31,7 +32,7 @@ export async function startOAuth(remember) {
   // The Sites callback uses a PIN-bound session so trade sync and Deriv account access share one identity.
   const ready = await fetch('/api/sync/ready', { credentials: 'same-origin', cache: 'no-store' });
   if (!ready.ok) {
-    const pin = prompt('Enter your Nexus PIN once to enable Deriv sign-in and shared trades on this device');
+    const pin = await askPin('Enter your Nexus PIN once to enable Deriv sign-in and shared trades on this device.');
     if (!pin) return;
     await api('/account/unlock', { method: 'POST', body: { pin } });
   }

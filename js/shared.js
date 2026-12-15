@@ -70,7 +70,8 @@ function showSyncStatus() {
     const button = document.createElement('button'); button.textContent = 'Unlock sync';
     button.style.cssText = 'flex:none;border:0;border-radius:8px;padding:9px;background:#eee;color:#111;cursor:pointer';
     button.onclick = async () => {
-      const pin = prompt('Enter your Nexus PIN to enable shared trades on this device');
+      const { askPin } = await import('./pin-dialog.js');
+      const pin = await askPin('Enter your Nexus PIN to enable shared trades on this device.');
       if (!pin) return;
       const r = await fetch('/api/account/unlock', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Nexus': '1' }, body: JSON.stringify({ pin }) });
       const j = await r.json().catch(() => ({}));
