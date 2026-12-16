@@ -1,12 +1,15 @@
 // Netlify counterpart to the Sites Gemini route. The key stays server-side.
 import { guard, readBody, getSession, sendError } from '../_lib/session.js';
 
+// A key counts only if it looks real, so a placeholder left in Vercel (e.g. PASTE_…) does not switch Gemini on.
+export const geminiKey = () => { const k = String(process.env.GEMINI_API_KEY || '').trim(); return k.length >= 20 && !/^(paste|your|changeme|todo|xxx)/i.test(k) ? k : ''; };
+
 export default async function handler(req, res) {
-  if (req.method === 'GET') return res.status(200).json({ ok: true, configured: !!process.env.GEMINI_API_KEY, model: 'gemini-2.5-flash' });
+  if (req.method === 'GET') return res.status(200).json({ ok: true, configured: !!geminiKey(), model: 'gemini-2.5-flash' });
   if (!guard(req, res, 'POST')) return;
   try {
     if (!getSession(req) && !getSession(req, 'nexus_a')) return res.status(401).json({ error: 'Sign in to Nexus first' });
-    if (!process.env.GEMINI_API_KEY) return res.status(503).json({ error: 'Gemini is not configured', code: 'NoKey' });
+    if (!geminiKey()) return res.status(503).json({ error: 'Gemini is not configured', code: 'NoKey' });
     const { platform, candidates, context } = readBody(req);
     if (!['deriv', 'capital', 'crypto'].includes(platform) || !Array.isArray(candidates) || candidates.length > 25 || (!candidates.length && !(platform === 'capital' && context?.pos?.length))) return res.status(400).json({ error: 'Invalid candidates' });
     const ids = new Set(candidates.map(x => String(x.id)));
@@ -20,7 +23,7 @@ export default async function handler(req, res) {
     const start = Date.now(), model = 'gemini-2.5-flash';
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: 'POST', signal: AbortSignal.timeout(18000),
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey() },
       body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.1, responseMimeType: 'application/json', maxOutputTokens: 1200, thinkingConfig: { thinkingBudget: 256 } } }),
     });
     const result = await r.json().catch(() => ({}));
