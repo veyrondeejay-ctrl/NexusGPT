@@ -2,7 +2,7 @@
 //   Deriv (public feed): synthetics, forex, stock indices, commodities — whatever is open right now.
 //   Bybit (public feed): crypto perpetuals with their 24-hour change.
 // Icons are drawn here (currency, country and coin symbols on badges in their colours) — no third-party logos.
-import { WS_PUBLIC } from './config.js';
+const WS_PUBLIC = 'wss://api.derivws.com/trading/v1/options/ws/public';
 import { symKey } from './bicons.js';
 import { iconKey, iconSrc } from '/capital/js/micons.js';
 
