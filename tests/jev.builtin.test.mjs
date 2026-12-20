@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 process.env.NEXUS_SESSION_SECRET = 'test-secret-that-is-long-enough';
 process.env.NEXUS_ACCOUNT_GATE = 'off'; // these tests cover the platform APIs; tests/account.api.test.mjs covers the PIN gate
 delete process.env.AI_GATEWAY_API_KEY; delete process.env.NEXUS_NO_BUILTIN_KEYS;
+process.env.JEV_MODEL ||= 'typesafe/jev-latest';
 const { createServer } = await import('../tools/devserver.mjs');
 const { seal } = await import('../server/_lib/session.js');
 const { BUILTIN } = await import('../server/_lib/builtin-keys.js');
@@ -57,7 +58,7 @@ await t('an OpenRouter key (sk-or-) goes to OpenRouter Decisions with the Jev mo
     return new Response(JSON.stringify({ decisions: { pick: { choice: 'trade_2', probabilities: { trade_1: 0.3, trade_2: 0.7 }, confidence: 0.7 } }, usage: { cost: 0.00001 } }), { status: 200 }); };
   const r = await post(`nexus_x0=${seal({ jev: 'sk-or-v1-abcdef0123456789abcdef' })}`); globalThis.fetch = prev;
   assert.equal(r.status, 200); assert.equal(r.json.answers.pick.choice, 'trade_2');
-  assert.deepEqual(calls.map((c) => c.join(' ')), ['https://openrouter.ai/api/alpha/decisions typesafe/jev-1.13 false', 'https://openrouter.ai/api/alpha/decisions typesafe/jev-1.13 true']);
+  assert.deepEqual(calls.map((c) => c.join(' ')), ['https://openrouter.ai/api/alpha/decisions typesafe/jev-latest false', 'https://openrouter.ai/api/alpha/decisions typesafe/jev-latest true']);
 });
 await t('when every route fails, the message shows OpenRouter\'s own reason (not the last fallback)', async () => {
   const prev = globalThis.fetch;
