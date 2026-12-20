@@ -540,7 +540,6 @@ function renderAutomation(el, c) {
         <p class="cap" style="margin:0 0 10px">Each session has its own target and stop. These limits add up every session of the day (Demo and Real counted separately), so a bad day can't turn into a wiped account. Today: <b class="mono" id="g-today"></b></p>
         <div class="grid g3">
           ${numField(s, 'dailyLossLimit', 'Daily loss limit ($)', '0 = off · caps each session\'s stop-loss too')}
-          ${numField(s, 'maxSessionsPerDay', 'Sessions per day', '0 = no limit', '1')}
         </div>
         ${toggle(s, 'strategyProof', 'Strategies must prove themselves first', 'On (recommended): a strategy signal uses real stake only after its own shadow record is proven, like every other setup.')}
       </div>

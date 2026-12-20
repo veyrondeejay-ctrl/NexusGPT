@@ -90,7 +90,6 @@ export const DEFAULT_SETTINGS = {
   strategyProof: true,     // v2.10: a strategy setup must PROVE itself in shadow before it uses real stake
   // Daily guard-rails (v2.10) — across all sessions of the day, on this device
   dailyLossLimit: 10,      // stop starting sessions once today's net loss reaches this ($); 0 = off
-  maxSessionsPerDay: 6,    // sessions you can start per day; 0 = no limit
   // Adapt to balance: stake and the session's target / stop-loss follow the live balance (set when a session starts).
   smartStake: false,
   smartStakePct: 1,        // stake = this % of the balance (never below the minimum stake)

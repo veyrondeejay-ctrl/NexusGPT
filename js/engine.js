@@ -99,7 +99,7 @@ export class Engine extends Emitter {
         const msg = R.DAILY_LABEL[g.reason];
         log.warn('engine', `Not starting: ${msg}`, g); this.lastGuard = msg; this.emit('change'); return false;
       }
-      this.newSession(); this.daily = R.dailySession(this.daily);
+      this.newSession();
     }
     this.lastGuard = null;
     this.running = true;
