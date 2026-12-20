@@ -2,6 +2,7 @@ import { symIcon, typeIcon } from './bicons.js';
 import { pickEngine, turboStatus, groqPace } from './turbo.js';
 import { icon } from './icons.js';
 import { isAdmin } from './role.js';
+import { LatencyGauge } from './latency-gauge.js';
 import { lessons } from './lessons.js';
 // Page views. Each page: mount(el, ctx) once, update(ctx, paint) on every refresh.
 import { esc, money, pct, num, timeHMS, maskId } from './util.js';
@@ -48,8 +49,8 @@ const BLOCK = { ai_rejected: 'The AI reviewed it and said no', accu_open: 'Accum
 // ---------------------------------------------------------------- dashboard (pit wall)
 const dashboard = {
   nav: 'Dashboard', eyebrow: 'Pit wall', title: 'Race Control', sub: 'Live account, engine and AI telemetry',
-  mount(el) {
-    el.innerHTML = `<div id="d-strip"></div>
+  mount(el, c) {
+    el.innerHTML = `${isAdmin() ? '<div id="d-latency"></div>' : ''}<div id="d-strip"></div>
       <div class="pw-hero" id="d-cards"></div>
       <div class="pw-deck">
         <div class="pw-main">
@@ -63,6 +64,7 @@ const dashboard = {
           <div class="card pw-ai" id="d-ai"></div>
         </aside>
       </div>`;
+    if (isAdmin()) { this.latencyGauge = new LatencyGauge({ getSample: () => ({ rtt: c.conn.socket?.latency ?? c.conn.socket?.latencyMs ?? null, event: c.conn.state === 'reconnecting' ? true : false }), label: 'Browser' }); this.latencyGauge.start(el.querySelector('#d-latency')); }
     el.addEventListener('click', (e) => onLinkClick(e, window.nexus));
     el.addEventListener('click', async (e) => {
       if (!e.target.closest('[data-do="today-reset"]')) return;
@@ -71,6 +73,7 @@ const dashboard = {
       todayReset.set(c.conn.type || 'demo'); c.toast('Today\'s P/L reset'); c.dirty();
     });
   },
+  unmount() { this.latencyGauge?.stop(); this.latencyGauge = null; },
   update(c, paint) {
     paint('d-strip', telemetryStrip(c));
     paint('d-today', todayCard(c));

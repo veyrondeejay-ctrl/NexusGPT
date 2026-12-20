@@ -13,6 +13,7 @@ import { mountPilot } from '/js/pilot.js';
 import { VERSION } from './config.js';
 import { turboStatus, installTurboSim } from '/js/turbo.js';
 import { scrub, isAdmin } from '/js/role.js';
+import { LatencyGauge } from '/js/latency-gauge.js';
 import { sounds } from '/js/sound.js';
 import { learningNote } from '/js/learn-note.js';
 import { lessons } from '/js/lessons.js';
@@ -134,6 +135,7 @@ function followChart() {
 }
 function showView(next) {
   if (!['trade', 'open', 'stats'].includes(next)) return;
+  if (next !== 'trade' || dtab !== 'activity') { window.__capLatencyGauge?.stop(); window.__capLatencyActive = false; }
   view = next;
   $('#desk').hidden = next !== 'trade'; $('#open-page').hidden = next !== 'open'; $('#stats-page').hidden = next !== 'stats';
   document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === next));
@@ -546,6 +548,8 @@ function dock() {
     const h = health(E.trades);
     paint('dock', turboTable + `<div class="row" style="padding:8px 10px"><span class="muted">Performance per asset class × mode × strategy version. Buckets stay VALIDATING until 30 closed trades — no conclusions from small samples. QUARANTINED buckets stop auto-trading.</span></div>` + (h.length ? `<table><thead><tr><th>Asset class</th><th>Mode</th><th>Version</th><th class="num">Trades</th><th class="num">Win rate</th><th class="num">Avg R</th><th class="num">Recent avg R</th><th>State</th></tr></thead><tbody>${h.map((x) => `<tr><td>${esc(x.assetClass)}</td><td>${x.mode}</td><td class="mono">${esc(x.version)}</td><td class="num">${x.n}</td><td class="num">${fmt(x.winRate * 100, 0)}%</td><td class="num ${x.avgR > 0 ? 'up' : 'down'}">${fmt(x.avgR, 2)}</td><td class="num">${fmt(x.recentAvgR, 2)}</td><td><span class="badge ${x.state === 'HEALTHY' ? 'PRIME' : x.state === 'QUARANTINED' ? 'REJECT' : 'WAIT'}">${x.state}</span></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No closed trades yet.</div>'));
   } else if (dtab === 'activity') {
+    const gaugeRoot = document.getElementById('cap-latency');
+    if (isAdmin()) { if (!window.__capLatencyGauge) window.__capLatencyGauge = new LatencyGauge({ getSample: () => { const stats = E.api.stats; const cutoff = Date.now() - 300000; stats.failedAt = (stats.failedAt || []).filter((t) => t > cutoff); return { rtt: Date.now() - (stats.lastLatencyAt || 0) <= 15000 ? stats.lastLatency : null, event: stats.failedAt.at(-1) || false }; }, label: /vps|cloud|ec2|compute/i.test(navigator.userAgent) ? 'VPS' : 'Browser' }); if (!window.__capLatencyActive) { window.__capLatencyGauge.start(gaugeRoot); window.__capLatencyActive = true; } } else { gaugeRoot.replaceChildren(); }
     const ev = log.events.filter((e) => e.level !== 'debug').slice(-250).reverse();
     paint('dock', `<div class="log">${ev.map((e) => `<div class="e ${e.level}"><span class="dim">${new Date(e.t).toLocaleTimeString('en-GB', { hour12: false })}</span><span>${e.level.toUpperCase()}</span><span>${esc(e.msg)}</span></div>`).join('')}</div>`);
   } else if (dtab === 'settings' && el.__tab !== 'settings') {
@@ -616,7 +620,7 @@ document.addEventListener('click', async (e) => {
     if (t.dataset.tf) { tf = t.dataset.tf; E.chartRes = tf; E.refreshCandles(); }
     if (t.dataset.lines != null) { linesOn = !linesOn; try { localStorage.setItem('nexus.cap.lines', linesOn ? '1' : '0'); } catch { /* */ } }
     if (t.dataset.st) { if (stab !== t.dataset.st) glide('side'); stab = t.dataset.st; document.querySelectorAll('[data-st]').forEach((b) => b.classList.toggle('on', b === t)); document.getElementById('side').__h = null; document.getElementById('side').__ticket = null; }
-    if (t.dataset.dt) { if (dtab !== t.dataset.dt) glide('dock'); dtab = t.dataset.dt; document.querySelectorAll('[data-dt]').forEach((b) => b.classList.toggle('on', b === t)); document.getElementById('dock').__h = null; }
+    if (t.dataset.dt) { if (t.dataset.dt !== 'activity') { window.__capLatencyGauge?.stop(); window.__capLatencyActive = false; } if (dtab !== t.dataset.dt) glide('dock'); dtab = t.dataset.dt; document.querySelectorAll('[data-dt]').forEach((b) => b.classList.toggle('on', b === t)); document.getElementById('dock').__h = null; }
     if (t.dataset.auto) {
       if (t.dataset.auto === 'auto' && E.env === 'live' && !(await confirmType('Turn on AUTO trading on your LIVE account?', 'LIVE'))) return;
       E.saveSettings({ automation: t.dataset.auto }); toast(`Automation: ${t.dataset.auto.toUpperCase()}`);
