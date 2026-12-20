@@ -37,6 +37,13 @@ await t('missing heartbeat returns 503; monitor token is required for non-loopba
   const missing = await call(); assert.equal(missing.statusCode, 503);
   const denied = await call({ authorization: 'Bearer wrong' }); assert.equal(denied.statusCode, 403);
 });
+await t('VPS heartbeat schema maps account env and per-account ping values', async () => {
+  const updatedAt = Date.now();
+  const got = normaliseStatus({ ok: true, connected: true, continuity: 'VPS', pingMs: 30, accounts: { DOT93857799: { env: 'demo', connected: true, pingMs: 30 }, ROT92268845: { env: 'real', connected: true, pingMs: 36 } }, updatedAt }, updatedAt, updatedAt);
+  assert.equal(got.connected, true); assert.equal(got.continuity, 'VPS');
+  assert.equal(got.accounts.DOT93857799.type, 'demo'); assert.equal(got.accounts.DOT93857799.pingMs, 30);
+  assert.equal(got.accounts.ROT92268845.type, 'real'); assert.equal(got.accounts.ROT92268845.pingMs, 36);
+});
 await t('stale timestamp is refused by the pure normalizer', async () => {
   const now = Date.now(); assert.equal(normaliseStatus({ connected: true, updatedAt: now - 60_001 }, now), null);
 });
@@ -46,4 +53,4 @@ await t('Nexus account gate permits only the local Deriv status check without a 
   assert.equal(await gate('deriv/status', { socket: { remoteAddress: '::ffff:127.0.0.1' } }, response()), true);
 });
 await fs.rm(dir, { recursive: true, force: true });
-console.log('4 Deriv status adapter tests passed');
+console.log('5 Deriv status adapter tests passed');

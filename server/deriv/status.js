@@ -30,7 +30,7 @@ export function normaliseStatus(raw, mtimeMs = 0, now = Date.now()) {
     const out = {};
     const id = value.accountId ?? value.account_id ?? value.loginid ?? value.id ?? key;
     if (id != null) out.accountId = String(id).slice(0, 80);
-    const type = value.accountType ?? value.account_type ?? value.type;
+    const type = value.accountType ?? value.account_type ?? value.type ?? value.env;
     if (typeof type === 'string') out.type = type.slice(0, 24);
     if (typeof value.connected === 'boolean') out.connected = value.connected;
     if (value.continuity != null && ['string', 'number', 'boolean'].includes(typeof value.continuity)) out.continuity = value.continuity;
