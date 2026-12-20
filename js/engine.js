@@ -96,10 +96,10 @@ export class Engine extends Emitter {
     if (fresh) {
       const g = R.dailyCheck(this.s, this.daily);
       if (!g.ok) {
-        const msg = g.reason === 'cooldown' ? `${R.DAILY_LABEL.cooldown} — ${g.waitMin} min left` : R.DAILY_LABEL[g.reason];
+        const msg = R.DAILY_LABEL[g.reason];
         log.warn('engine', `Not starting: ${msg}`, g); this.lastGuard = msg; this.emit('change'); return false;
       }
-      this.newSession(); this.daily = R.dailySession(this.daily);
+      this.newSession();
     }
     this.lastGuard = null;
     this.running = true;
@@ -117,7 +117,6 @@ export class Engine extends Emitter {
     this.running = false;
     this.window = null;
     if (this.session && !this.session.rs.stopped && reason !== 'manual') this.session.rs.stopped = reason;
-    if (['stop_loss', 'loss_streak', 'daily_loss', 'room'].includes(reason)) this.daily = R.dailyStopped(this.daily, reason === 'room' ? 'stop_loss' : reason);
     if (was) {
       const label = R.STOP_LABEL[reason] || reason;
       (reason === 'target' ? log.ok : reason === 'manual' ? log.info : log.warn).call(log, 'engine', `Automation stopped — ${label}`, { sessionPL: this.rs?.sessionPL, open: this.open.size });
@@ -682,6 +681,11 @@ export class Engine extends Emitter {
       if (trade._pendingPoc) { const pp = trade._pendingPoc; delete trade._pendingPoc; this.onPoc(trade, pp); }
       return trade;
     } catch (e) {
+      if (e.code === 'LocalRateLimit') { // our own budget held the quote back — not a broker refusal
+        if (wnd) wnd.closed = true;
+        if (role === 'manual') throw e;
+        return null;
+      }
       if (e.code && !['Timeout', 'Disconnected'].includes(e.code)) this.lastBuyAttempt = null; // Deriv refused: nothing was bought
       log.error('engine', `Trade failed on ${c.symbol} ${c.spec.label}: ${e.message}`, { code: e.code, role });
       this._block('api_error', { key: c.key, code: e.code });

@@ -40,7 +40,6 @@ NEXUS_SQLITE_PATH=/var/lib/nexus/nexus.sqlite node scripts/migrate-upstash-to-sq
 ```
 
 The migration is copy-only and leaves Redis unchanged. Then add both variables to the PM2 environment and restart the Nexus web process. Verify a login and `/api/sync/lease` before removing any Redis configuration. This is an explicit mode switch, not an automatic fallback: silently mixing Redis and SQLite during a Redis outage could split controller leases or lose revocation updates. Keep Upstash as the off-box backup until you have verified scheduled SQLite backups.
-
 ## Metabase view and data-source caveat
 
 `ops/metabase/shared-trades-view.sqlite.sql` creates a **read-only SQL view**, without changing `shared_trades`, and extracts the requested analytics columns from its JSON payload. It assumes a SQLite copy containing the columns from `db/schema.ts` and JSON1 support. Apply it to an analytics copy/replica, not the live application database. Metabase must be connected to a read-only datasource/replica that actually contains this table. The application can use Redis/Netlify Blobs instead of that SQLite table, depending on deployment configuration; in that case this SQL file is a projection specification, not a connected live feed. Verify data availability before building dashboards or using win-rate numbers to alter Real-account settings.
