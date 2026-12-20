@@ -91,7 +91,6 @@ export const DEFAULT_SETTINGS = {
   // Daily guard-rails (v2.10) — across all sessions of the day, on this device
   dailyLossLimit: 10,      // stop starting sessions once today's net loss reaches this ($); 0 = off
   maxSessionsPerDay: 6,    // sessions you can start per day; 0 = no limit
-  cooldownAfterStopMin: 30, // after a stop-loss / loss-streak stop, wait this many minutes before a new session
   // Adapt to balance: stake and the session's target / stop-loss follow the live balance (set when a session starts).
   smartStake: false,
   smartStakePct: 1,        // stake = this % of the balance (never below the minimum stake)
