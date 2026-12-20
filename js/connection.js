@@ -20,6 +20,7 @@ export class AccountConnection extends Emitter {
     this.retry = 0;
     this.error = null;
     this._want = false;
+    this.generation = 0; // bumped on disconnect/reconnect so a stale open can't keep subscribing
   }
 
   setState(s, error = null) {
@@ -72,21 +73,29 @@ export class AccountConnection extends Emitter {
     return this._open();
   }
 
+  // Still the connection we are waiting for? A disconnect or a newer open bumps the generation.
+  _current(gen, sock) { return this._want && gen === this.generation && sock === this.socket; }
+
   async _open() {
+    const gen = ++this.generation;
     this.setState(this.retry ? 'reconnecting' : 'connecting');
     try {
       const url = await auth.getOtpUrl(this.account.account_id);
+      if (!this._want || gen !== this.generation) return false;
       const sock = new DerivSocket(this.type === 'real' ? 'Real' : 'Demo', url);
-      sock.on('close', () => { if (this._want && this.socket === sock) this._reconnect(); });
+      sock.on('close', () => { if (this._current(gen, sock)) this._reconnect(); });
       await sock.open();
+      if (!this._want || gen !== this.generation) { try { sock.close(); } catch { /* */ } return false; }
       if (this.socket && this.socket !== sock) { try { this.socket.close(); } catch { /* */ } }
       this.socket = sock;
       this.retry = 0;
-      await this._afterOpen();
+      await this._afterOpen(sock, gen);
+      if (!this._current(gen, sock)) { try { sock.close(); } catch { /* */ } return false; }
       this.setState('connected');
       this.emit('connected', { type: this.type, account: this.account, socket: sock });
       return true;
     } catch (e) {
+      if (gen !== this.generation || !this._want) return false;
       log.error('ws', `Trading connection failed: ${e.message}`);
       if (e.status === 401) { this._want = false; this.setState('signed_out', 'Your Deriv sign-in expired. Sign in again.'); return false; }
       if (this._want) this._reconnect();
@@ -95,13 +104,14 @@ export class AccountConnection extends Emitter {
     }
   }
 
-  async _afterOpen() {
-    const sock = this.socket;
+  async _afterOpen(sock = this.socket, gen = this.generation) {
+    if (!this._current(gen, sock) || !sock?.isOpen) return;
     try {
       await sock.subscribe({ balance: 1 }, (m) => {
         if (m.balance) { this.balance = Number(m.balance.balance); this.currency = m.balance.currency || this.currency; this.emit('balance', this.balance); }
       });
     } catch (e) { log.warn('ws', `Balance stream unavailable: ${e.message}`); }
+    if (!this._current(gen, sock) || !sock?.isOpen) return;
     try {
       await sock.subscribe({ transaction: 1 }, (m) => { if (m.transaction) this.emit('transaction', m.transaction); });
     } catch (e) { log.warn('ws', `Transaction stream unavailable: ${e.message}`); }
@@ -110,6 +120,7 @@ export class AccountConnection extends Emitter {
   async _reconnect() {
     if (this._reconnecting) return;
     this._reconnecting = true;
+    const gen = ++this.generation; // the socket that dropped is no longer current
     this.emit('disconnected');
     const delay = Math.min(30000, 1000 * 2 ** this.retry) + Math.random() * 500;
     this.retry++;
@@ -117,7 +128,7 @@ export class AccountConnection extends Emitter {
     log.warn('ws', `Trading connection lost — retrying in ${(delay / 1000).toFixed(1)}s (attempt ${this.retry})`);
     await sleep(delay);
     this._reconnecting = false;
-    if (this._want) await this._open();
+    if (this._want && gen === this.generation) await this._open();
   }
 
   async switchTo(type) {
@@ -127,6 +138,7 @@ export class AccountConnection extends Emitter {
 
   disconnect() {
     this._want = false;
+    this.generation++;
     const s = this.socket;
     this.socket = null;
     try { s?.close(); } catch { /* */ }

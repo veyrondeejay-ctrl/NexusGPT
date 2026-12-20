@@ -6,7 +6,10 @@ delete process.env.AI_GATEWAY_API_KEY; delete process.env.NEXUS_NO_BUILTIN_KEYS;
 const { createServer } = await import('../tools/devserver.mjs');
 const { seal } = await import('../server/_lib/session.js');
 const { BUILTIN } = await import('../server/_lib/builtin-keys.js');
-const GW = BUILTIN.AI_GATEWAY_API_KEY; delete BUILTIN.OPENROUTER_API_KEY; // these tests exercise the Gateway key path
+// The production built-in key comes from the deployment's environment and is never committed. This
+// suite injects a test key so the built-in routing path is still exercised without a credential in git.
+BUILTIN.AI_GATEWAY_API_KEY = process.env.AI_GATEWAY_API_KEY || 'vck_test_builtin_key_000000000000';
+delete BUILTIN.OPENROUTER_API_KEY; // these tests exercise the Gateway key path
 const realFetch = globalThis.fetch; const auths = [];
 globalThis.fetch = async (url, opts = {}) => {
   if (String(url).startsWith('http://localhost')) return realFetch(url, opts);
@@ -18,7 +21,14 @@ const srv = createServer().listen(0); const base = `http://localhost:${srv.addre
 const q = { state: { trade_1: {}, trade_2: {} }, questions: { pick: { type: 'choice', instructions: 'x', criteria: { trade_1: null, trade_2: null } } }, tag: 'deriv' };
 const post = (cookie) => realFetch(`${base}/api/ai/jev`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Nexus': '1', ...(cookie ? { Cookie: cookie } : {}) }, body: JSON.stringify(q) }).then(async (r) => ({ status: r.status, json: await r.json() }));
 let n = 0; const t = async (name, f) => { await f(); n++; console.log('ok -', name); };
-await t('built-in key present and server-side only', async () => { assert.match(BUILTIN.AI_GATEWAY_API_KEY, /^vck_/); });
+await t('built-in key present and server-side only', async () => {
+  assert.match(BUILTIN.AI_GATEWAY_API_KEY, /^vck_/);
+  const { resolveKeys, statusOf } = await import('../server/_lib/cryptokeys.js');
+  const st = statusOf(resolveKeys({ headers: {} }));
+  assert.equal(st.jevSource, 'builtin');
+  assert.equal(st.jev, true);
+  assert.ok(!JSON.stringify(st).includes(BUILTIN.AI_GATEWAY_API_KEY), 'the key must never reach the browser');
+});
 await t('Jev reports configured with nothing set up', async () => { const r = await (await realFetch(`${base}/api/ai/jev`)).json(); assert.equal(r.configured, true); });
 await t('Jev answers using the built-in key', async () => { auths.length = 0; const r = await post(); assert.equal(r.status, 200); assert.equal(r.json.answers.pick.choice, 'trade_1'); assert.deepEqual(auths, [`Bearer ${BUILTIN.AI_GATEWAY_API_KEY}`]); });
 await t('a bad key saved in the browser is tried, rejected, then the built-in key answers', async () => {

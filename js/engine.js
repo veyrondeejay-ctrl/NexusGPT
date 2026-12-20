@@ -682,6 +682,11 @@ export class Engine extends Emitter {
       if (trade._pendingPoc) { const pp = trade._pendingPoc; delete trade._pendingPoc; this.onPoc(trade, pp); }
       return trade;
     } catch (e) {
+      if (e.code === 'LocalRateLimit') { // our own budget held the quote back — not a broker refusal
+        if (wnd) wnd.closed = true;
+        if (role === 'manual') throw e;
+        return null;
+      }
       if (e.code && !['Timeout', 'Disconnected'].includes(e.code)) this.lastBuyAttempt = null; // Deriv refused: nothing was bought
       log.error('engine', `Trade failed on ${c.symbol} ${c.spec.label}: ${e.message}`, { code: e.code, role });
       this._block('api_error', { key: c.key, code: e.code });
