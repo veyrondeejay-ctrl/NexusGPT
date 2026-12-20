@@ -71,7 +71,7 @@ export function applySettlement(settings, rs, { profit, stake, recoveryStep = 0 
       rs.recoveryLoss = round2(Math.max(0, rs.recoveryLoss - profit));
       if (rs.recoveryLoss <= 0.005) { rs.recoveryLoss = 0; rs.recoveryStep = 0; }
     }
-  } else {
+  } else if (profit < 0) {
     rs.losses += 1;
     rs.lossStreak += 1;
     if (settings.recoveryEnabled) {

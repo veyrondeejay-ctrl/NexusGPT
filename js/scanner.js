@@ -221,7 +221,15 @@ export class Scanner extends Emitter {
       const sk = `S:${g.strat}|${sp.key}`;
       // v2.10: strategies need their own PROVEN shadow record (corrected for every strategy setup being tested) before
       // they use real stake — before, they traded unless already losing, which leaked money on fair ticks.
-      const zS = zCorrected(this.confidence(), Math.max(1, this.proofStrat.book.size));
+      const stratIds = s.strategies || {};
+      let activeStratK = 0;
+      for (const b of this.proofStrat.book.values()) {
+        const sid = b.key.startsWith('S:') ? b.key.slice(2).split('|')[0] : null;
+        if (sid && stratIds[sid] === false) continue;
+        if (b.family && s.families[b.family] === false) continue;
+        activeStratK++;
+      }
+      const zS = zCorrected(this.confidence(), Math.max(1, activeStratK));
       const rec = this.proofStrat.stats(sk, { minN: s.strategyProof === false ? 30 : s.proofMinTrades, liveRatio: provisional ? null : ratio, z: s.strategyProof === false ? 1.2816 : zS, confirmN: s.confirmTrades });
       const be = 1 / ratio;
       const evCons = g.pCons * ratio - 1, payoutOk = ratio - 1 >= 0.05 - 1e-9;
@@ -230,7 +238,7 @@ export class Scanner extends Emitter {
       const state = !g.agree ? 'IDLE' : !payoutOk ? 'LOW_PAY' : provisional && gate.trade ? 'WATCH' : gate.state;
       const c = {
         key: `${symbol}|${sk}`, symbol, spec: sp, strat: g.strat, stratName: STRATEGY_NAME[g.strat] || g.strat, state, reason: g.reason, ratio, provisional, payoutOk,
-        pCons: g.pCons, pSig: g.pCons, proofLb: g.pCons, proofWin: rec.n ? rec.winRate : null, proofN: rec.n, proofNet: rec.netPerStake, proofStatus: benched ? 'BENCHED' : rec.status, proofLevel: 'strategy',
+        pCons: g.pCons, pSig: g.pCons, proofLb: rec.proven ? rec.lb : g.pCons, proofWin: rec.n ? rec.winRate : null, proofN: rec.n, proofNet: rec.netPerStake, proofStatus: benched ? 'BENCHED' : rec.status, proofLevel: 'strategy',
         ev: evCons, evCons, breakeven: be, profitPct: (ratio - 1) * 100, trainRate: g.trainRate, valRate: g.valRate, valN: g.valN,
         quality: Math.round(Math.min(100, Math.max(0, 50 + (g.valRate - sp.p0) * 400))), lift: (g.valRate - sp.p0) * 100, sample: g.valN, at: now, abs,
       };
@@ -313,19 +321,29 @@ export class Scanner extends Emitter {
       const g = growths.find((gr) => !this.accuBarrier(symbol, gr) && (this.quoteFail.get(`accu|${symbol}|${gr}`) || 0) < now);
       if (g != null) { this._quoting = true; try { await this._accuQuote(symbol, g); } finally { this._quoting = false; } return; }
     }
-    for (const spec of this.specs) {
-      if (spec.family === 'accu') continue;
-      const sp = this.specPayouts.get(spec.key);
-      if ((!sp || now - sp.at > PAYOUT_TTL_MS) && (this.quoteFail.get(`*|${spec.key}`) || 0) < now) {
-        const sym = [...this.market.symbols].map((x) => x.symbol).find((y) => this.market.supports(y, spec.type)) || firstSym;
-        target = { symbol: sym, spec, pooled: true }; break;
-      }
-    }
-    if (!target) { // strategy signals first: they are the likeliest to trade
+    // Prioritise active tradable setups first (strategy signals, READY, PROBATION), then fill missing pooled specs.
+    if (!target) {
       for (const c of this.stratCands.values()) {
         if (!['SIGNAL', 'WATCH'].includes(c.state) || !c.provisional || c.spec.family === 'accu') continue;
         if ((this.quoteFail.get(`${c.symbol}|${c.spec.key}`) || 0) > now) continue;
         if (!target || c.evCons > target.c.evCons) target = { symbol: c.symbol, spec: c.spec, c };
+      }
+    }
+    if (!target) {
+      for (const c of this.cands.values()) {
+        if (!['READY', 'PROBATION'].includes(c.state) || !c.provisional || c.spec.family === 'accu') continue;
+        if ((this.quoteFail.get(c.key) || 0) > now) continue;
+        if (!target || c.ev > target.c.ev) target = { symbol: c.symbol, spec: c.spec, c };
+      }
+    }
+    if (!target) {
+      for (const spec of this.specs) {
+        if (spec.family === 'accu') continue;
+        const sp = this.specPayouts.get(spec.key);
+        if ((!sp || now - sp.at > PAYOUT_TTL_MS) && (this.quoteFail.get(`*|${spec.key}`) || 0) < now) {
+          const sym = [...this.market.symbols].map((x) => x.symbol).find((y) => this.market.supports(y, spec.type)) || firstSym;
+          target = { symbol: sym, spec, pooled: true }; break;
+        }
       }
     }
     if (!target) {

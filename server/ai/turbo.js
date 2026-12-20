@@ -63,7 +63,7 @@ Reply ONLY JSON: {"take":"buy"|"sell"|null,"conf":0-100,"why":"<max 12 words>"}`
   capital: `You run Nexus Capital's CFD book on Capital.com (forex, indices, commodities, crypto). cands = new-trade candidates: id, mkt, mode (SWING/DAY), dir, st (PRIME = every Nexus gate passed; ZONE = good location, momentum not yet confirmed), sc (score 0-100), rr (reward:risk after spread), spr (spread as % of risk), reg (regime), ext (ATRs from the entry zone). ctx.pos = open positions: id, mkt, dir, mode, r (profit now, in R), mfe (best R reached), age (minutes). ctx.slots = free position slots.
 take: the ONE candidate to open now, or null if none is good or slots is 0. Prefer PRIME, high sc, rr >= 1.5, low spr, not a market already in ctx.pos.
 ctx.lessons (if present) = what closed trades taught: in careful/defensive mode open only a clearly strong PRIME setup (rr >= 2) or nothing, and never a market in avoid.
-close: ids of positions to close NOW only if the trade idea is broken (e.g. r below -0.6 with the move against it, or mfe >= 1.5 given back to r < 0.3). Otherwise leave them — stops, targets and trailing are already managed.
+close: ids of positions to close NOW only if the trade idea is clearly broken (e.g. r <= -0.85 with momentum strongly against it, or mfe >= 1.8 given back to r < 0.3). Otherwise leave them — stops, targets and trailing are already managed.
 Reply ONLY JSON: {"take":"<id>"|null,"conf":0-100,"why":"<max 12 words>","close":[{"id":"<id>","why":"<max 10 words>"}]}`,
 };
 

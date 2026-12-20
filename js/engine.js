@@ -183,7 +183,7 @@ export class Engine extends Emitter {
       const votes = await Promise.all(brains.map(async (brain) => {
         try {
           const r = await reviewTrade('deriv', { market: c.symbol, trade: c.spec.label, trade_type: c.spec.family, nexus_role: role, signal_strength: Math.round(c.quality), shadow_trades: c.proofN, shadow_win_rate: c.proofWin != null ? +(c.proofWin * 100).toFixed(1) : null, breakeven_win_rate: +(c.breakeven * 100).toFixed(1), payout_pct: +c.profitPct.toFixed(1), expected_value_pct: +(c.ev * 100).toFixed(2) }, brain,
-            { groqCand: { id: c.key, market: c.symbol, setup: c.spec.label, family: c.spec.family, signal: c.quality, shadowN: c.proofN, shadowWin: c.proofWin, breakeven: c.breakeven, paysPct: c.profitPct, evPct: +(c.ev * 100).toFixed(2) }, minConf: lessons.strict('binary').conf, lessons: lessons.forAI('binary') });
+            { groqCand: { id: c.key, market: c.symbol, setup: c.spec.label, family: c.spec.family, signal: c.quality, shadowN: c.proofN, shadowWin: c.proofWin, breakeven: c.breakeven, paysPct: c.profitPct, evPct: +(c.ev * 100).toFixed(2) }, minConf: lessons.strict('binary', { platformOnly: true }).conf, lessons: lessons.forAI('binary') });
           this.brainHealth[brain] = { ok: true, at: Date.now(), err: null };
           aiCalls.add('review', brain, this.mode());
           const current = this.reviews.get(c.key);
@@ -294,15 +294,20 @@ export class Engine extends Emitter {
   // pays 5 %+, not held back by Nexus's proof checks — how Groq traded when it placed lots of trades. Its picks lost
   // ~40¢ per $1 staked in testing. Off: proven / probation setups only. Works on Demo and Real.
   freeRein() { return !!(this.s.turbo && this.s.turboFree); }
-  turboCandidates(L = this.lane('main')) {
+  turboCandidates(L = this.lane('main'), avoid = new Set()) {
     const recentM = this.turboRecent.map((r) => r.symbol);
+    const keepAvoid = (c) => this.freeRein() || !avoid.has(c.spec.label);
     if (this.freeRein()) return this._byFamily(L, this.scanner.ranked((c) => this.typeOk(c) && !c.provisional && c.sample >= c.minSample && c.lift > 0 && !this.isCooling(c) && !this.accuBusy(c)
       && (c.spec.family === 'accu' || (c.profitPct ?? 0) >= 5)), recentM);
-    // Same qualification as Nexus's own trades: proven (READY, conservative edge above the minimum) or on probation
-    // (minimum stake, while the probation budget lasts). Unproven or negative-expected-profit setups never reach the AI.
-    const s = this.s, probOk = this.probationOpen();
-    const pool = this.scanner.ranked((c) => this.typeOk(c) && !c.provisional && c.payoutOk && c.signalling && !this.isCooling(c) && !this.accuBusy(c)
+    // Same qualification as Nexus's own trades: proven (READY), proven walk-forward strategy (SIGNAL),
+    // or on probation (minimum stake, while the probation budget lasts).
+    const s = this.s, probOk = this.probationOpen(), now = Date.now(), busy = new Set([...this.open.values()].map((t) => t.cand_key));
+    const pool = this.scanner.ranked((c) => this.typeOk(c) && !c.provisional && c.payoutOk && c.signalling && !this.isCooling(c) && !this.accuBusy(c) && keepAvoid(c)
       && ((c.state === 'READY' && c.evCons * 100 >= s.minEdgePct) || (c.state === 'PROBATION' && probOk && (this.strikes.get(c.spec.key) || 0) < s.probationStrikes)));
+    if (s.strategiesOn) {
+      const stratPool = this.scanner.strategyRanked((c) => c.state === 'SIGNAL' && !c.provisional && this.typeOk(c) && now - c.at < 5000 && !busy.has(c.key) && !this.isCooling(c) && !this.accuBusy(c) && keepAvoid(c));
+      pool.push(...stratPool);
+    }
     return this._byFamily(L, pool, recentM);
   }
   _byFamily(L, pool, recentM) {
@@ -385,19 +390,17 @@ export class Engine extends Emitter {
     const FAM = { risefall: 'Rise/Fall', evenodd: 'Even/Odd', overunder: 'Over/Under', matchdiff: 'Matches/Differs', accu: 'Accumulators' };
     this.claimed = this.claimed || new Set();
     try {
-      let list, round = null;
-      if (takeover) { const tc = this.turboCandidates(L); list = tc.list; round = tc.family && { family: FAM[tc.family], available: tc.available.map((f) => FAM[f]) }; }
-      else list = this.scanner.ranked((c) => this.typeOk(c) && c.payoutOk && c.signalling && ['READY', 'PROBATION'].includes(c.state) && !c.provisional).slice(0, 12);
-      list = list.filter((c) => !this.claimed.has(c.key)); // the other lane is already buying this one
-      // Learn from results: drop setups that keep losing, and after losses only keep clearly better-than-break-even ones.
-      const ls = await lessons.summary('binary'), st = lessons.strict('binary');
+      // Learn from results: drop setups that keep losing, and after losses only keep clearly better-than-break-even ones (Deriv's own record).
+      const ls = await lessons.summary('binary'), st = lessons.strict('binary', { platformOnly: true }), pMode = ls?.platformMode || ls?.mode || 'normal';
       const avoid = new Set((ls?.avoid || []).map((a) => a.k));
-      const keep = list.filter((c) => !avoid.has(c.spec.label));
-      if (keep.length) list = keep;
-      if (ls?.mode && ls.mode !== 'normal' && !this.freeRein()) {
+      let list, round = null;
+      if (takeover) { const tc = this.turboCandidates(L, avoid); list = tc.list; round = tc.family && { family: FAM[tc.family], available: tc.available.map((f) => FAM[f]) }; }
+      else list = this.scanner.ranked((c) => this.typeOk(c) && c.payoutOk && c.signalling && ['READY', 'PROBATION'].includes(c.state) && !c.provisional && !avoid.has(c.spec.label)).slice(0, 12);
+      list = list.filter((c) => !this.claimed.has(c.key)); // the other lane is already buying this one
+      if (pMode !== 'normal' && !this.freeRein()) {
         const floor = (s.signalFloor || 0) + st.signal;
         const strong = list.filter((c) => (c.proofWin ?? 0) - c.breakeven >= st.edge && c.quality >= floor);
-        if (!strong.length) { L.ai = { at: Date.now(), brain, summary: `Learning (${ls.mode}: ${ls.why}) — waiting for a higher-probability setup`, decisions: [] }; L.result = { text: `${ls.mode} — waiting for a stronger setup`, tone: 'warn' }; return; }
+        if (!strong.length) { L.ai = { at: Date.now(), brain, summary: `Learning (${pMode}: ${ls.platformWhy || ls.why}) — waiting for a higher-probability setup`, decisions: [] }; L.result = { text: `${pMode} — waiting for a stronger setup`, tone: 'warn' }; return; }
         list = strong;
       }
       if (!list.length) { L.ai = { at: Date.now(), brain, summary: 'No qualified setups right now — no AI call made', decisions: [] }; L.result = { text: 'waiting for a qualified setup', tone: 'warn' }; return; }
@@ -418,7 +421,7 @@ export class Engine extends Emitter {
       const take = r.decisions.find((d) => d.action === 'TAKE');
       const NAME = { both: 'Jev + Groq', trio: 'Jev + Groq + Gemini', jev: 'Jev', groq: 'Groq', gemini: 'Gemini AI' };
       log.info('turbo', `${NAME[who]} reviewed ${cand.length} ${round ? `${round.family} setup(s)` : 'setup(s)'} in ${r.latencyMs}ms: ${take ? `TAKE ${take.id} (${take.confidence}%)` : 'all SKIP'}${r.summary ? ` — ${r.summary}` : ''}`);
-      const c = take && this.scanner.get(take.id);
+      const c = take && (this.scanner.get(take.id) || this.scanner.stratCands?.get(take.id));
       const pickName = c ? `${c.spec.label} on ${c.symbol}` : take?.id || '';
       L.result = take ? { text: `picked ${pickName}`, tone: 'ok' } : { text: 'skipped all', tone: 'warn' };
       if (!take || !c || !this.running || !(takeover || c.state !== 'READY')) return;
@@ -429,7 +432,7 @@ export class Engine extends Emitter {
         this._aiStage(L, 'trade', pickName);
         for (let i = 0; i < 40 && this.buying; i++) await new Promise((res) => setTimeout(res, 100)); // another lane is mid-purchase: wait a moment
         if (this.buying || this.open.size >= s.maxConcurrent) { L.result = { text: `picked ${pickName} — no free slot`, tone: 'warn' }; return; }
-        const placed = await this._trade(c, 'turbo', null, { brain: who, agree: r.agree, confidence: take.confidence, reason: take.reason || r.summary || '' });
+        const placed = await this._trade(c, c.state === 'SIGNAL' ? 'strategy' : 'turbo', null, { brain: who, agree: r.agree, confidence: take.confidence, reason: take.reason || r.summary || '' });
         if (placed) {
           this.turboRecent.push({ family: c.spec.family, symbol: c.symbol }); this.turboRecent = this.turboRecent.slice(-8); L.result = { text: `placed ${pickName} ✓`, tone: 'ok' };
           const buf = this.market.buffers?.get(c.symbol); // the AI's pick bursts like Nexus's own entries while its setup keeps signalling
@@ -511,32 +514,34 @@ export class Engine extends Emitter {
       else if (w.family === 'accu') { w.closed = true; w.closeReason = 'accu_single'; } // Deriv allows one accumulator per market
       else if (!live) { w.closed = true; w.closeReason = 'signal_faded'; }
       else if (w.count >= 1 + s.burstMax) { w.closed = true; w.closeReason = 'burst_limit'; }
+      else if (Date.now() - w.openedAt > 12000 && w.symbol !== symbol) { w.closed = true; w.closeReason = 'window_timeout'; } // don't stall other markets
       else if (symbol === w.symbol && abs > w.lastAbs) return void this._trade(c, w.strat ? 'strategy' : w.turbo ? 'turbo' : 'burst', abs, { burst: true, ...(w.meta || {}) });
       if (!w.closed) return; // wait for the next tick of this market
       log.debug('engine', `Window ${w.id} closed (${w.closeReason}) after ${w.count} trade(s)`);
     }
 
-    // 2) New entry: best PROVEN (READY) setup not cooling down after a loss.
+    // 2) New entry: prefer a qualified candidate on THIS ticking symbol so a waiting market or pending AI review
+    // never starves the other open slots.
     const appr = this.approvedNext(symbol); // 1b) an AI-approved setup goes through first
-    let best = appr?.c || this.scanner.ranked((c) => c.state === 'READY' && this.typeOk(c) && !this.isCooling(c) && !this.accuBusy(c) && !this.aiRejected(c))[0];
+    const notPending = (c) => !this.reviewPending?.has(c.key);
+    let best = appr?.c || this.scanner.ranked((c) => c.symbol === symbol && c.state === 'READY' && this.typeOk(c) && !this.isCooling(c) && !this.accuBusy(c) && !this.aiRejected(c) && notPending(c))[0];
     let role = appr ? appr.role : best ? (this.rs.recoveryLoss > 0 && s.recoveryEnabled ? 'recovery' : 'entry') : null;
     // 3) Strategy signals (walk-forward rules): cautious win rate beats the live break-even — traded at your stake.
     if (!best && s.strategiesOn) {
       // A strategy signal fires once: not again on the same setup within 15 s or while its contract is open, and only
       // from a fresh evaluation (strategies re-check every 1.5 s).
       const now = Date.now(), busy = new Set([...this.open.values()].map((t) => t.cand_key));
-      const ok = (c) => c.state === 'SIGNAL' && this.typeOk(c) && now - c.at < 5000 && now - (this.stratFired?.get(c.key) || 0) > 15000 && !busy.has(c.key) && !this.isCooling(c) && !this.accuBusy(c) && !this.aiRejected(c);
-      best = this.scanner.strategyRanked((c) => ok(c) && c.symbol === symbol)[0] || this.scanner.strategyRanked(ok)[0];
+      const ok = (c) => c.symbol === symbol && c.state === 'SIGNAL' && this.typeOk(c) && now - c.at < 5000 && now - (this.stratFired?.get(c.key) || 0) > 15000 && !busy.has(c.key) && !this.isCooling(c) && !this.accuBusy(c) && !this.aiRejected(c) && notPending(c);
+      best = this.scanner.strategyRanked(ok)[0];
       role = best ? 'strategy' : null;
     }
     // 4) Otherwise, opportunistic probation at minimum stake while the budget lasts.
     if (!best && this.probationOpen()) {
-      const pool = this.scanner.ranked((c) => c.state === 'PROBATION' && this.typeOk(c) && !this.isCooling(c) && !this.accuBusy(c) && !this.aiRejected(c) && (this.strikes.get(c.spec.key) || 0) < s.probationStrikes);
+      const pool = this.scanner.ranked((c) => c.symbol === symbol && c.state === 'PROBATION' && this.typeOk(c) && !this.isCooling(c) && !this.accuBusy(c) && !this.aiRejected(c) && notPending(c) && (this.strikes.get(c.spec.key) || 0) < s.probationStrikes);
       best = pool.find((c) => c.spec.family !== this.lastProbFamily) || pool[0]; // rotate trade types between probation trades
       role = best ? 'probation' : null;
     }
     if (!best) return;
-    if (best.symbol !== symbol) return; // act on a fresh tick of that market
     if (this.reviewOn()) { const g = this.reviewGate(best, role); if (g === 'wait' || g === 'reject') return; } // review runs in the background
     if (role === 'probation') this.lastProbFamily = best.spec.family;
     if (role === 'strategy') (this.stratFired ||= new Map()).set(best.key, Date.now());
@@ -610,6 +615,8 @@ export class Engine extends Emitter {
       const p = pr.proposal;
       // Accumulators close at the take-profit: the win pays stake × growth^k, not the quoted maximum payout.
       const ratio = isAccu ? this.scanner.ratioFor(c.symbol, c.spec).ratio : Number(p.payout) / Number(p.ask_price);
+      // Always update the live payout cache with this exact symbol's quote, even if the gate rejects the trade.
+      if (!isAccu && ratio > 0) this.scanner.payouts.set(`${c.symbol}|${c.spec.key}`, { ratio, at: Date.now(), src: 'proposal' });
       // Final gate on the fresh quote: payout still pays enough and the proven record still beats it.
       const liveEvCons = c.proofLb * ratio - 1;
       if (free) { // Turbo on free rein is an explicit experimental setting
@@ -720,8 +727,8 @@ export class Engine extends Emitter {
     this.open.delete(String(trade.contract_id));
     trade._forgetContract?.();
     delete trade._forgetContract;
-    // Every closed contract is a lesson for the AIs on all three traders.
-    if (trade.role !== 'manual') lessons.record('binary', { m: trade.symbol, k: trade.label || trade.contract_type, by: trade.origin || 'nexus', c: trade.ai_confidence === '' ? null : trade.ai_confidence, w: profit > 0 ? 1 : 0, pl: profit, be: (Number(trade.breakeven_pct) || 50) / 100 });
+    // Every decisive closed contract is a lesson (break-even ties profit === 0 don't inflate loss streaks).
+    if (trade.role !== 'manual' && profit !== 0) lessons.record('binary', { m: trade.symbol, k: trade.label || trade.contract_type, by: trade.origin || 'nexus', c: trade.ai_confidence === '' ? null : trade.ai_confidence, w: profit > 0 ? 1 : 0, pl: profit, be: (Number(trade.breakeven_pct) || 50) / 100 });
 
     const sameSession = this.session && trade.session_id === this.session.id;
     let stop = null;
@@ -735,7 +742,7 @@ export class Engine extends Emitter {
     }
     if (trade.role === 'turbo' && sameSession) this.rs.turboNet = round2((this.rs.turboNet || 0) + profit);
     if (trade.family === 'accu' && profit > 0 && trade.stake > 0) this.scanner.recordAccuFill(trade.spec_key || `ACCU|g${Math.round(Number(trade.growth_rate) * 100)}|tp${Math.round((Number(trade.take_profit) / trade.stake) * 100)}`, (trade.stake + profit) / trade.stake);
-    if ((trade.role === 'probation' || trade.mode === 'probation') && sameSession) {
+    if ((trade.role === 'probation' || trade.mode === 'probation') && sameSession && profit !== 0) {
       this.rs.probationNet = round2((this.rs.probationNet || 0) + profit);
       const k = `${trade.contract_type}|${trade.barrier === '' ? '-' : trade.barrier}|${trade.duration_ticks}`;
       const st = profit > 0 ? 0 : (this.strikes.get(k) || 0) + 1;
@@ -743,9 +750,9 @@ export class Engine extends Emitter {
       if (st >= this.s.probationStrikes) log.warn('engine', `${trade.label} lost ${st} probation trades in a row — barred from probation this session`);
     }
     this.ledger.update(trade);
-    log.trade('engine', `${profit > 0 ? 'WON' : 'LOST'} ${trade.symbol} ${trade.label} ${profit > 0 ? '+' : ''}${profit.toFixed(2)} · session ${sameSession ? this.rs.sessionPL.toFixed(2) : '—'}`, { contract_id: trade.contract_id });
+    log.trade('engine', `${profit > 0 ? 'WON' : profit < 0 ? 'LOST' : 'EVEN'} ${trade.symbol} ${trade.label} ${profit > 0 ? '+' : ''}${profit.toFixed(2)} · session ${sameSession ? this.rs.sessionPL.toFixed(2) : '—'}`, { contract_id: trade.contract_id });
 
-    if (profit <= 0 && sameSession) {
+    if (profit < 0 && sameSession) {
       const until = Date.now() + this.s.cooldownSec * 1000;
       const c = { key: trade.cand_key || `${trade.symbol}|${trade.contract_type}|${trade.barrier === '' ? '-' : trade.barrier}|${trade.duration_ticks}`, symbol: trade.symbol, spec: { family: trade.family } };
       for (const k of this.cooldownKeys(c)) this.cooldowns.set(k, until);

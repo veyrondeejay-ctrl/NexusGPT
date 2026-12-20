@@ -31,7 +31,7 @@ t('Scalp is a separate mode, off by default, with its own entry, risk and hold p
   assert.equal(MODES.SCALP.ctx, 'MINUTE_5'); assert.equal(MODES.SCALP.entry, 'MINUTE');
   const fr = { MINUTE_5: series('MINUTE_5', 200, { seed: 10 }), MINUTE: series('MINUTE', 200, { seed: 11, tail: pullbackTail }) };
   const scalp = evaluateShot('US500', 'SCALP', fr, quote(fr.MINUTE), {}, NOW);
-  assert.equal(scalp.mode, 'SCALP'); assert.equal(scalp.version, 'scalp-1.0');
+  assert.equal(scalp.mode, 'SCALP'); assert.equal(scalp.version, 'scalp-1.1');
   assert.ok(scalp.state !== 'NO_DATA' && scalp.state !== 'STALE');
   const ctx = series('MINUTE_5', 200, { seed: 2 });
   const entry = series('MINUTE', 200, { seed: 3, tail: [-0.1, -0.1, -0.1, -0.1, -0.1, -0.1, -0.1, -0.1, 0.2, 0.2] });

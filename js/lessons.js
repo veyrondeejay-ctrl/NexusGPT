@@ -38,7 +38,11 @@ export const lessons = {
     if (before && sum?.mode && before !== sum.mode) dispatchEvent(new CustomEvent('nexus:learning', { detail: { platform: p, from: before, mode: sum.mode, why: sum.why } }));
   },
   now(p) { return this.sums[p] || null; },
-  strict(p) { return STRICT[this.sums[p]?.mode || 'normal']; },
+  strict(p, { platformOnly = false } = {}) {
+    const s = this.sums[p];
+    const m = platformOnly ? (s?.platformMode || s?.mode || 'normal') : (s?.mode || 'normal');
+    return STRICT[m] || STRICT.normal;
+  },
   forAI(p) { return forAI(this.sums[p]); },
 };
 // Leaving the page: send what's queued (keepalive lets it finish after the tab closes).

@@ -36,7 +36,7 @@ export class CapEngine extends Emitter {
   loadSettings() {
     let s = {}; try { s = JSON.parse(localStorage.getItem(SKEY) || '{}'); } catch { /* */ }
     if (s.turboEveryS === 30) s.turboEveryS = DEFAULTS.turboEveryS; // old default → Groq reviews the book more often
-    return { ...DEFAULTS, ...s, modes: { ...DEFAULTS.modes, ...s.modes }, riskPct: { ...DEFAULTS.riskPct, ...s.riskPct }, manager: { ...DEFAULTS.manager, ...s.manager }, pyramid: { ...DEFAULTS.pyramid, ...s.pyramid } };
+    return { ...DEFAULTS, ...s, modes: { ...DEFAULTS.modes, ...s.modes }, riskPct: { ...DEFAULTS.riskPct, ...s.riskPct }, manager: { ...DEFAULTS.manager, ...s.manager }, scalpManager: { ...DEFAULTS.scalpManager, ...s.scalpManager }, pyramid: { ...DEFAULTS.pyramid, ...s.pyramid } };
   }
   saveSettings(patch) {
     this.s = { ...this.s, ...patch };
@@ -297,19 +297,19 @@ export class CapEngine extends Emitter {
     try {
       const openEpics = new Set(this.positions.map((p) => p.epic));
       const slots = Math.max(0, this.positionLimit('SCALP') - this.positions.length);
-      const shots = slots ? [...this.shots.values()].filter((s) => s.state === 'PRIME' && s.entry && s.risk && this.hasSlotFor(s.mode) && !openEpics.has(s.epic) && !this.claimed.has(s.id)).sort((a, b) => b.score - a.score).slice(0, 6) : [];
+      const shots = slots ? [...this.shots.values()].filter((s) => s.state === 'PRIME' && s.entry && s.risk && this.hasSlotFor(s.mode) && !openEpics.has(s.epic) && !this.claimed.has(s.id) && this.validate(s).ok).sort((a, b) => b.score - a.score).slice(0, 6) : [];
       // Positions this lane looks after: in "separately" mode each AI manages its own; Jev also watches Nexus's.
       const mine = (plan) => k === 'main' || (plan.origin || 'nexus') === k || (k === 'jev' && !['groq', 'gemini'].includes(plan.origin));
       const pos = this.positions.filter((p) => this.plans.has(p.dealId) && mine(this.plans.get(p.dealId))).map((p) => { const pl = this.plans.get(p.dealId); const cur = p.dir > 0 ? p.bid : p.ask;
         return { id: p.dealId, market: p.name || p.epic, dir: p.dir > 0 ? 'LONG' : 'SHORT', mode: pl.mode, r: +(((cur - pl.entry) * p.dir) / pl.risk).toFixed(2), mfe: +(pl.mfeR ?? 0).toFixed(2), age: Math.round((Date.now() - pl.openedAt) / 60000) }; });
-      if (!shots.length && !pos.length) { L.ai = { at: Date.now(), summary: slots ? 'No PRIME or ENTRY_ZONE shots to review' : 'All slots in use', brain: who }; return; }
-      // Learn from results: skip markets that keep losing; after losses only strong PRIME setups.
-      const ls = await lessons.summary('cfds'), st = lessons.strict('cfds');
+      if (!shots.length && !pos.length) { L.ai = { at: Date.now(), summary: slots ? 'No executable PRIME shots to review' : 'All slots in use', brain: who }; return; }
+      // Learn from results: skip markets that keep losing; after losses only strong PRIME setups (Capital's own record).
+      const ls = await lessons.summary('cfds'), st = lessons.strict('cfds', { platformOnly: true }), pMode = ls?.platformMode || ls?.mode || 'normal';
       const avoid = new Set((ls?.avoid || []).map((a) => a.k));
       let pool = shots.filter((s) => !avoid.has(s.epic));
-      if (ls?.mode && ls.mode !== 'normal') pool = pool.filter((s) => s.state === 'PRIME' && s.score >= this.s.minScore + st.scoreUp && s.rr >= st.minRR);
+      if (pMode !== 'normal') pool = pool.filter((s) => s.state === 'PRIME' && s.score >= this.s.minScore + st.scoreUp && s.rr >= st.minRR);
       shots.length = 0; shots.push(...pool);
-      if (!shots.length && !pos.length) { L.ai = { at: Date.now(), summary: ls?.mode !== 'normal' ? `Learning (${ls.mode}: ${ls.why}) — waiting for a stronger setup` : 'Nothing worth reviewing', brain: who }; return; }
+      if (!shots.length && !pos.length) { L.ai = { at: Date.now(), summary: pMode !== 'normal' ? `Learning (${pMode}: ${ls.platformWhy || ls.why}) — waiting for a stronger setup` : 'Nothing worth reviewing', brain: who }; return; }
       const cand = shots.map((s) => ({ id: s.id, market: s.name || s.epic, mode: s.mode, dir: s.dirTxt, state: s.state, score: s.score, rr: +s.rr.toFixed(2), spreadRiskPct: +(s.spreadRisk * 100).toFixed(1), regime: s.regime, extATR: +s.ext.toFixed(2) }));
       const r = await askCapital(brain, cand, pos, { slots, onStage: setStage, lessons: lessons.forAI('cfds') });
       for (const v of r.votes || []) {
@@ -326,7 +326,9 @@ export class CapEngine extends Emitter {
       setStage('trade');
       // Close first (frees slots and margin), then open.
       for (const c of r.closes || []) {
-        const plan = this.plans.get(c.id); if (!plan || plan._closing || Date.now() - plan.openedAt < 3 * 60e3) continue; // give every trade 3 minutes before an AI exit
+        const plan = this.plans.get(c.id);
+        const minHoldMs = plan?.mode === 'SCALP' ? 5 * 60e3 : 15 * 60e3;
+        if (!plan || plan._closing || Date.now() - plan.openedAt < minHoldMs) continue; // avoid closing on early pullback noise
         await this.aiClose(c.id, who, c.reason).catch((e) => log.warn('turbo', `AI close failed: ${e.message}`));
       }
       if (r.take) {
@@ -395,13 +397,15 @@ export class CapEngine extends Emitter {
 
   arbitrate(shot) {
     const key = shot.fingerprint || shot.id;
-    const last = this.acted.get(key); if (last && Date.now() - last < 15 * 60e3) return;
+    const last = this.acted.get(key);
+    const cdMs = last?.hard ? 15 * 60e3 : 45e3; // short retry after transient blocks; 15m lock only after placing/rejecting
+    if (last && Date.now() - last.at < cdMs) return;
     const v = this.validate(shot);
-    this.acted.set(key, Date.now());
     this._telemetry(shot, v.ok ? 'QUALIFIED' : 'REJECTED', { reasons: v.reasons });
-    if (!v.ok) { log.info('capital', `${shot.epic} ${shot.mode} ${shot.dirTxt} PRIME not executable: ${v.reasons.join(', ')}`); return; }
-    if (this.s.automation === 'signals') { log.info('capital', `Signal: ${shot.epic} ${shot.mode} ${shot.dirTxt} · ${shot.rr.toFixed(1)}R · score ${shot.score}`); this.emit('signal', shot); return; }
-    if (this.reviewOn()) { this.reviewThenAct(shot).catch((e) => log.error('capital', `Execution failed: ${e.message}`)); return; }
+    if (!v.ok) { this.acted.set(key, { at: Date.now(), hard: false }); log.info('capital', `${shot.epic} ${shot.mode} ${shot.dirTxt} PRIME not executable: ${v.reasons.join(', ')}`); return; }
+    if (this.s.automation === 'signals') { this.acted.set(key, { at: Date.now(), hard: false }); log.info('capital', `Signal: ${shot.epic} ${shot.mode} ${shot.dirTxt} · ${shot.rr.toFixed(1)}R · score ${shot.score}`); this.emit('signal', shot); return; }
+    if (this.reviewOn()) { this.acted.set(key, { at: Date.now(), hard: false }); this.reviewThenAct(shot).catch((e) => log.error('capital', `Execution failed: ${e.message}`)); return; }
+    this.acted.set(key, { at: Date.now(), hard: true });
     this.act(shot, null);
   }
   act(shot, origin) {
@@ -410,13 +414,17 @@ export class CapEngine extends Emitter {
   }
   // ---- AI reviewer. AI on (or Turbo on): every trade Nexus wants to open is checked by the AI first — quickly, since
   // Nexus is chasing an entry. Accepted → placed as "Nexus + Jev" (or Groq); rejected → not placed. If no AI can
-  // answer, Nexus trades on its own so automation never stalls.
+  // answer and aiFailOpen is on, Nexus trades on its own so automation never stalls.
   reviewOn() { return !!(this.s.aiReview || this.s.turbo); }
   async reviewThenAct(shot) {
     const eng = this.brain();
-    if (!eng) { log.warn('review', `${shot.epic}: no AI available — Nexus holds the trade`); return; }
+    if (!eng) {
+      if (this.s.aiFailOpen !== false) { log.warn('review', `${shot.epic}: no AI available — Nexus executes on its own`); this.act(shot, null); }
+      else log.warn('review', `${shot.epic}: no AI available — Nexus holds the trade`);
+      return;
+    }
     await lessons.summary('cfds');
-    const st = lessons.strict('cfds'), avoid = new Set((lessons.now('cfds')?.avoid || []).map((a) => a.k));
+    const st = lessons.strict('cfds', { platformOnly: true }), avoid = new Set((lessons.now('cfds')?.avoid || []).map((a) => a.k));
     if (avoid.has(shot.epic)) { log.info('review', `${shot.epic}: skipped — this market keeps losing (lessons)`); return; }
     const brains = ['trio', 'split'].includes(eng) ? ['jev', 'groq', 'gemini'].filter(b => this.turboCfg[b])
       : eng === 'both' ? ['jev', 'groq'].filter(b => this.turboCfg[b]) : [eng];
@@ -437,8 +445,17 @@ export class CapEngine extends Emitter {
         log.info('review', `${REVIEWER[brain]} ${r.accept ? 'accepted' : 'rejected'} ${shot.epic} ${shot.mode} ${shot.dirTxt} (${r.confidence}%, ${r.ms} ms)`);
       } catch (e) { log.warn('review', `${brain} unavailable: ${e.message}`); }
     }));
-    if (!accepted && !answered) { this.lastReview = { error: 'AI unavailable — trade held', at: Date.now(), label: `${shot.epic} ${shot.dirTxt}` }; }
-    else if (!accepted) this.aiVerdict.set(shot.id, { id: shot.id, action: 'SKIP', at: Date.now() });
+    if (!accepted && !answered) {
+      if (this.s.aiFailOpen !== false) {
+        this.lastReview = { error: 'AI unavailable — Nexus executed on its own', at: Date.now(), label: `${shot.epic} ${shot.dirTxt}` };
+        log.warn('review', `${shot.epic}: AI unavailable — Nexus executes on its own`);
+        this.act(shot, null);
+      } else {
+        this.lastReview = { error: 'AI unavailable — trade held', at: Date.now(), label: `${shot.epic} ${shot.dirTxt}` };
+      }
+    } else if (!accepted) {
+      this.aiVerdict.set(shot.id, { id: shot.id, action: 'SKIP', at: Date.now() });
+    }
     this.emit('change');
   }
 
@@ -454,8 +471,9 @@ export class CapEngine extends Emitter {
       const dec = md.snapshot?.decimalPlacesFactor ?? 5;
       Object.assign(m, { rules, marginPct: md.instrument?.marginFactorUnit === 'PERCENTAGE' ? md.instrument.marginFactor : 5, currency: md.instrument?.currency, decimals: dec, overnight: md.instrument?.overnightFee ? { long: num(md.instrument.overnightFee.longRate), short: num(md.instrument.overnightFee.shortRate) } : m.overnight, bid: num(md.snapshot?.bid), ask: num(md.snapshot?.offer), status: md.snapshot?.marketStatus });
       const fresh = evaluateShot(shot.epic, shot.mode, this.frames(shot.epic), m, { maxSpreadRisk: this.s.maxSpreadRisk, minScore: this.s.minScore, chaseATR: this.s.chaseATR });
-      if (!manual && fresh.state !== 'PRIME') { this._telemetry(fresh, 'EXPIRED_AT_EXECUTION'); log.info('capital', `${shot.epic}: setup changed at the live price (${fresh.state} ${fresh.reasons?.join(',')}) — not executed`); return null; }
-      const plan = fresh.state === 'PRIME' ? fresh : shot;
+      const stillValid = fresh.state === 'PRIME' || (fresh.state === 'ENTRY_ZONE' && fresh.dir === shot.dir && fresh.rr >= MODES[shot.mode].minRR && fresh.spreadRisk <= (shot.mode === 'SCALP' ? Math.min(this.s.maxSpreadRisk, 0.14) : this.s.maxSpreadRisk));
+      if (!manual && !stillValid) { this._telemetry(fresh, 'EXPIRED_AT_EXECUTION'); log.info('capital', `${shot.epic}: setup changed at the live price (${fresh.state} ${fresh.reasons?.join(',')}) — not executed`); return null; }
+      const plan = stillValid ? fresh : shot;
       const v = this.validate(plan);
       if (!v.ok) { log.warn('capital', `${shot.epic}: blocked at execution — ${v.reasons.join(', ')}`); return null; }
       const r = (x) => +Number(x).toFixed(dec);
@@ -463,7 +481,8 @@ export class CapEngine extends Emitter {
       if (!manual || origin) await shared.assert();
       const placed = await this.api.call('POST', '/api/v1/positions', body, 0);
       const conf = await this.confirm(placed.dealReference);
-      if (conf.dealStatus !== 'ACCEPTED') { log.error('capital', `${plan.epic} order ${conf.dealStatus || 'unconfirmed'}: ${conf.reason || conf.status || ''}`); this._telemetry(plan, 'BROKER_REJECTED', { reasons: [conf.reason || 'REJECTED'] }); return null; }
+      if (conf.dealStatus !== 'ACCEPTED') { this.acted.set(plan.fingerprint || shot.id, { at: Date.now(), hard: true }); log.error('capital', `${plan.epic} order ${conf.dealStatus || 'unconfirmed'}: ${conf.reason || conf.status || ''}`); this._telemetry(plan, 'BROKER_REJECTED', { reasons: [conf.reason || 'REJECTED'] }); return null; }
+      this.acted.set(plan.fingerprint || shot.id, { at: Date.now(), hard: true });
       const dealId = conf.affectedDeals?.find((d) => d.status === 'OPENED')?.dealId || conf.dealId;
       const fill = num(conf.level) ?? plan.entry;
       const trade = {
@@ -531,7 +550,7 @@ export class CapEngine extends Emitter {
         if (R >= 1 && (be - cur) * plan.dir > 0) { await this._act(p, plan, { type: 'MOVE_STOP', level: be, reason: 'NEWS_PROTECT', R }); continue; }
       }
       const act = manage(p, plan, mk, feat, scalp
-        ? { beAtR: 0.8, lockAtR: 1.25, lockR: 0.5, trailAtR: 1.4, trailATR: 1, exhaustAtR: 0.8, maxHoldH: Math.max(5, Math.min(120, Number(this.s.scalpMaxHoldM) || 20)) / 60 }
+        ? { ...this.s.scalpManager, maxHoldH: Math.max(5, Math.min(120, Number(this.s.scalpMaxHoldM) || 35)) / 60 }
         : { ...this.s.manager, maxHoldH: plan.mode === 'DAY' ? this.s.dayMaxHoldH : null });
       if (act) await this._act(p, plan, act);
       else if (!plan.parentId) await this._maybeAdd(p, plan).catch((e) => log.warn('capital', `Add to ${p.epic} skipped: ${e.message}`));
@@ -576,8 +595,8 @@ export class CapEngine extends Emitter {
     if (!plan.exitReason) plan.exitReason = plan.realizedR != null && plan.realizedR <= -0.8 ? 'STOP_LOSS' : plan.realizedR != null && plan.realizedR >= plan.expectedR * 0.9 ? 'TAKE_PROFIT' : plan.actions.length ? 'PROTECTED_STOP' : 'CLOSED_EXTERNALLY';
     this.plans.delete(plan.dealId); db.putTrade(plan);
     for (const id of plan.adds || []) { const a = this.plans.get(id); if (a && a.status === 'open' && !a._closing) { a.exitReason = 'GROUP_CLOSED'; this.api.call('DELETE', `/api/v1/positions/${id}`, null, 0).catch((e) => log.warn('capital', `Closing add ${id}: ${e.message}`)); } }
-    // Every closed position is a lesson for the AIs on all three traders (break-even ≈ 1 / (1 + planned R)).
-    lessons.record('cfds', { m: plan.epic, k: plan.epic, by: plan.origin || 'nexus', c: plan.aiConfidence ?? null, w: (plan.pl ?? 0) > 0 ? 1 : 0, pl: plan.pl ?? 0, be: plan.expectedR ? 1 / (1 + plan.expectedR) : 0.5 });
+    // Every decisive closed position is a lesson (break-even scratches pl === 0 don't inflate loss streaks).
+    if ((plan.pl ?? 0) !== 0) lessons.record('cfds', { m: plan.epic, k: plan.epic, by: plan.origin || 'nexus', c: plan.aiConfidence ?? null, w: plan.pl > 0 ? 1 : 0, pl: plan.pl, be: plan.expectedR ? 1 / (1 + plan.expectedR) : 0.5 });
     this.thesis.push({ epic: plan.epic, dir: plan.dir, mode: plan.mode, outcome: (plan.pl ?? 0) < 0 ? 'loss' : 'win', closedAt: plan.closedAt, fingerprint: plan.fingerprint });
     log.trade('capital', `CLOSED ${plan.epic} · ${plan.exitReason.replace(/_/g, ' ').toLowerCase()} · P/L ${plan.pl?.toFixed(2)} (${plan.realizedR}R) · MFE ${plan.mfeR?.toFixed(1)}R`);
     this.emit('closed', plan);

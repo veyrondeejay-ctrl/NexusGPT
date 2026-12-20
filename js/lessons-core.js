@@ -24,19 +24,32 @@ export function summarize(all, platform, now = Date.now()) {
   const recent = mine.slice(-20), glob = list.slice(-30);
   const rw = wr(recent), rbe = beOf(recent), st = streak(mine), gst = streak(list), gw = wr(glob);
   let mode = 'normal', why = 'Record is fine';
-  if (st >= 5 || (recent.length >= 10 && rw < rbe - 0.1) || gst >= 7) {
+  let platformMode = 'normal', platformWhy = 'Record is fine';
+  if (st >= 5 || (recent.length >= 10 && rw < rbe - 0.1)) {
+    platformMode = 'defensive';
+    platformWhy = st >= 5 ? `${st} losses in a row` : `winning ${Math.round(rw * 100)}% vs ${Math.round(rbe * 100)}% needed`;
+  } else if (st >= 3 || (recent.length >= 8 && rw < rbe)) {
+    platformMode = 'careful';
+    platformWhy = st >= 3 ? `${st} losses in a row` : `winning ${Math.round(rw * 100)}% vs ${Math.round(rbe * 100)}% needed`;
+  }
+  if (platformMode === 'defensive' || gst >= 7) {
     mode = 'defensive';
-    why = st >= 5 ? `${st} losses in a row` : gst >= 7 ? `${gst} losses in a row across all traders` : `winning ${Math.round(rw * 100)}% vs ${Math.round(rbe * 100)}% needed`;
-  } else if (st >= 3 || (recent.length >= 8 && rw < rbe) || (glob.length >= 15 && gw < 0.4)) {
+    why = platformMode === 'defensive' ? platformWhy : `${gst} losses in a row across all traders`;
+  } else if (platformMode === 'careful' || (glob.length >= 15 && gw < 0.4)) {
     mode = 'careful';
-    why = st >= 3 ? `${st} losses in a row` : recent.length >= 8 && rw < rbe ? `winning ${Math.round(rw * 100)}% vs ${Math.round(rbe * 100)}% needed` : 'all traders together are losing';
+    why = platformMode === 'careful' ? platformWhy : 'all traders together are losing';
   }
   // Cool-off: caution eases after a quiet spell, so waiting for a strong setup can never lock trading up for good
   // (20 min without a new result → one step easier; 60 min → back to normal).
   const lastT = mine.length ? mine[mine.length - 1].t : 0, idle = now - lastT;
-  if (mode !== 'normal' && lastT && idle > 60 * 60e3) { mode = 'normal'; why = 'caution eased after a quiet hour'; }
-  else if (mode === 'defensive' && lastT && idle > 20 * 60e3) { mode = 'careful'; why += ' · easing after a quiet spell'; }
-  else if (mode === 'careful' && lastT && idle > 20 * 60e3) { mode = 'normal'; why = 'caution eased after a quiet spell'; }
+  const ease = (m, w) => {
+    if (m !== 'normal' && lastT && idle > 60 * 60e3) return ['normal', 'caution eased after a quiet hour'];
+    if (m === 'defensive' && lastT && idle > 20 * 60e3) return ['careful', `${w} · easing after a quiet spell`];
+    if (m === 'careful' && lastT && idle > 20 * 60e3) return ['normal', 'caution eased after a quiet spell'];
+    return [m, w];
+  };
+  [mode, why] = ease(mode, why);
+  [platformMode, platformWhy] = ease(platformMode, platformWhy);
   // Which setups have been paying, and which keep losing (last 300 here, at least 6 trades each).
   const groups = new Map();
   for (const x of mine.slice(-300)) { const g = groups.get(x.k) || { k: x.k, n: 0, w: 0, be: 0, pl: 0 }; g.n++; g.w += x.w; g.be += Number.isFinite(x.be) ? x.be : 0.5; g.pl += Number(x.pl) || 0; groups.set(x.k, g); }
@@ -45,7 +58,7 @@ export function summarize(all, platform, now = Date.now()) {
   const favour = stats.filter((g) => g.n >= 6 && g.wr > g.be + 0.05).sort((a, b) => (b.wr - b.be) - (a.wr - a.be)).slice(0, 6).map((g) => ({ k: g.k, n: g.n, wr: r2(g.wr), be: r2(g.be) }));
   const brains = {};
   for (const x of mine.slice(-300)) { const b = (brains[x.by || 'nexus'] ||= { n: 0, w: 0, pl: 0 }); b.n++; b.w += x.w; b.pl = r2(b.pl + (Number(x.pl) || 0)); }
-  return { platform, mode, why, total: mine.length, all: list.length, recent: { n: recent.length, wr: r2(rw), be: r2(rbe), streak: st }, global: { n: glob.length, wr: r2(gw), streak: gst }, avoid, favour, brains };
+  return { platform, mode, why, platformMode, platformWhy, total: mine.length, all: list.length, recent: { n: recent.length, wr: r2(rw), be: r2(rbe), streak: st }, global: { n: glob.length, wr: r2(gw), streak: gst }, avoid, favour, brains };
 }
 
 // How much stricter each mode is. edge = required (win rate − break-even); conf = AI confidence needed (0-100).

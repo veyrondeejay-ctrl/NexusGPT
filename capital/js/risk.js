@@ -86,8 +86,8 @@ export function health(trades, minN = 30) {
 }
 
 export function dailyBreaker(trades, balance, limitPct, now = Date.now()) {
-  const start = new Date(now); start.setHours(0, 0, 0, 0);
-  const pl = trades.filter((t) => t.status === 'closed' && t.closedAt >= start.getTime()).reduce((a, t) => a + (t.pl || 0), 0);
+  const d = new Date(now), start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const pl = trades.filter((t) => t.status === 'closed' && t.closedAt >= start).reduce((a, t) => a + (t.pl || 0), 0);
   return { pl, tripped: pl < 0 && -pl >= balance * limitPct / 100 };
 }
 
