@@ -132,7 +132,8 @@ export function dailyCheck(settings, rec, now = Date.now()) {
   if (settings.dailyLossLimit > 0 && -r.net >= settings.dailyLossLimit - 1e-9) return { ok: false, reason: 'daily_loss', net: r.net };
   if (settings.maxSessionsPerDay > 0 && r.sessions >= settings.maxSessionsPerDay) return { ok: false, reason: 'daily_sessions', sessions: r.sessions };
   const cd = (settings.cooldownAfterStopMin || 0) * 60e3;
-  if (cd && r.lastStopAt && now - r.lastStopAt < cd && ['stop_loss', 'loss_streak', 'daily_loss'].includes(r.lastStop)) return { ok: false, reason: 'cooldown', waitMin: Math.ceil((cd - (now - r.lastStopAt)) / 60e3) };
+  // Carry the stop reason and moment so the dashboard can say WHY it is resting, not just that it is.
+  if (cd && r.lastStopAt && now - r.lastStopAt < cd && ['stop_loss', 'loss_streak', 'daily_loss'].includes(r.lastStop)) return { ok: false, reason: 'cooldown', waitMin: Math.ceil((cd - (now - r.lastStopAt)) / 60e3), lastStop: r.lastStop, lastStopAt: r.lastStopAt };
   return { ok: true };
 }
 // Stop-loss room for today: the session may not lose more than what is left of the daily limit.

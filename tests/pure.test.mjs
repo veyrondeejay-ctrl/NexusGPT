@@ -261,6 +261,7 @@ t('daily guard-rails: loss limit, sessions per day, rest after a stop, new day r
   d = Rk.dailyAdd(d, -4, t0); assert.equal(Rk.dailyRoom(S, d, t0), 6);
   d = Rk.dailyStopped(d, 'stop_loss', t0);
   const c = Rk.dailyCheck(S, d, t0 + 10 * 60e3); assert.equal(c.reason, 'cooldown'); assert.equal(c.waitMin, 20);
+  assert.equal(c.lastStop, 'stop_loss'); assert.equal(c.lastStopAt, t0); // the dashboard needs these to say why it is resting
   assert.equal(Rk.dailyCheck(S, d, t0 + 31 * 60e3).ok, true);
   d = Rk.dailySession(d, t0 + 31 * 60e3); assert.equal(Rk.dailyCheck(S, d, t0 + 40 * 60e3).reason, 'daily_sessions');
   d = Rk.dailyAdd({ ...d, sessions: 0 }, -6, t0); assert.equal(Rk.dailyCheck(S, d, t0 + 40 * 60e3).reason, 'daily_loss');

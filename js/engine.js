@@ -96,7 +96,7 @@ export class Engine extends Emitter {
     if (fresh) {
       const g = R.dailyCheck(this.s, this.daily);
       if (!g.ok) {
-        const msg = g.reason === 'cooldown' ? `${R.DAILY_LABEL.cooldown} — ${g.waitMin} min left` : R.DAILY_LABEL[g.reason];
+        const msg = g.reason === 'cooldown' ? `${R.DAILY_LABEL.cooldown} (${R.STOP_LABEL[g.lastStop] || g.lastStop || 'stop'}) — ${g.waitMin} min left` : R.DAILY_LABEL[g.reason];
         log.warn('engine', `Not starting: ${msg}`, g); this.lastGuard = msg; this.emit('change'); return false;
       }
       this.newSession(); this.daily = R.dailySession(this.daily);
