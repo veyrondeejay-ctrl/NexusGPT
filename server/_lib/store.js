@@ -19,7 +19,7 @@ const KEY_PREFIX = 'nexus:';
 const globEscape = (s) => s.replace(/[\\*?[\]]/g, '\\$&');
 export function redisStore({ url, token }) {
   const cmd = async (...args) => {
-    const r = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
+    const r = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(args), signal: AbortSignal.timeout(15000) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.error) throw new Error(`Redis: ${j.error || r.status}`);
     return j.result;

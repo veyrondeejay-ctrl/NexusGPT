@@ -9,6 +9,7 @@ const globRe = (g) => new RegExp('^' + g.replace(/\\(.)/g, (_, c) => '\u0000' + 
 globalThis.fetch = async (url, init) => {
   if (!String(url).startsWith('https://fake-redis.example')) return realFetch(url, init);
   calls++; lastAuth = init.headers.Authorization;
+  assert.ok(init.signal, 'Redis REST requests must have a timeout signal');
   const [c, ...a] = JSON.parse(init.body); let result = null;
   if (c === 'GET') result = data.has(a[0]) ? data.get(a[0]) : null;
   else if (c === 'SET') { data.set(a[0], a[1]); result = 'OK'; }

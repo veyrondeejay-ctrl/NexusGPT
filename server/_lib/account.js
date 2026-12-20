@@ -322,6 +322,8 @@ export const OPEN_ROUTES = new Set(['health', 'version', 'stats', 'support', 'si
 const DEMO_BLOCKED = /^(auth|deriv|capital|crypto|ai)\/|^(prefs|proof|ticks)$/;
 export async function gate(route, req, res) {
   if (!gateOn() || OPEN_ROUTES.has(route)) return true;
+  const remote = String(req.socket?.remoteAddress || '').replace(/^::ffff:/, '');
+  if (route === 'deriv/status' && (remote === '127.0.0.1' || remote === '::1')) return true;
   const live = await liveAccount(req);
   if (live?.rec.demo && DEMO_BLOCKED.test(route)) { res.status(403).json({ error: 'This is the Nexus demo — it runs on simulated markets only', code: 'Demo' }); return false; }
   if (live) return true;

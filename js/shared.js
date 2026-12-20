@@ -3,7 +3,7 @@
 const SIM = new URLSearchParams(location.search).has('sim');
 const owner = (() => { try { let id = sessionStorage.getItem('nexus.controller'); if (!id) sessionStorage.setItem('nexus.controller', id = crypto.randomUUID()); return id; } catch { return crypto.randomUUID(); } })();
 const call = async (path, method, body) => {
-  const r = await fetch(`/api/sync/${path}`, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Nexus': '1' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(10000), cache: 'no-store' });
+  const r = await fetch(`/api/sync/${path}`, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Nexus': '1' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(25000), cache: 'no-store' });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(data.error || 'Trade sync unavailable'), { status: r.status, code: data.code });
   return data;
