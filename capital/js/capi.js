@@ -5,7 +5,7 @@ import { log } from '/js/log.js';
 export class CapApi {
   constructor(rate = 5) {
     this.rate = rate; this.q = []; this.stamps = []; this.timer = null;
-    this.stats = { calls: 0, errors: 0, lastError: null, inflight: 0 };
+    this.stats = { calls: 0, errors: 0, lastError: null, inflight: 0, lastLatency: null, lastLatencyAt: null, failedAt: [] };
   }
   call(method, path, body, prio = 5) {
     return new Promise((resolve, reject) => {
@@ -32,6 +32,7 @@ export class CapApi {
   }
   async _send({ method, path, body, resolve, reject }) {
     this.stats.calls++; this.stats.inflight++;
+    const startedAt = performance.now();
     try {
       let json, status;
       // A dropped connection ("Failed to fetch") is worth one retry for reads; never retry an
@@ -52,9 +53,11 @@ export class CapApi {
         }
       }
       if (status >= 400) throw Object.assign(new Error(json.errorCode || json.error || `HTTP ${status}`), { status, code: json.errorCode || json.code });
+      this.stats.lastLatency = Math.round(performance.now() - startedAt); this.stats.lastLatencyAt = Date.now();
       resolve(json);
     } catch (e) {
-      this.stats.errors++; this.stats.lastError = `${method} ${path.split('?')[0]}: ${e.message}`;
+      this.stats.failedAt.push(Date.now()); this.stats.failedAt = this.stats.failedAt.filter((t) => Date.now() - t < 300000);
+      this.stats.errors++; this.stats.lastLatency = Math.round(performance.now() - startedAt); this.stats.lastLatencyAt = Date.now(); this.stats.lastError = `${method} ${path.split('?')[0]}: ${e.message}`;
       if (e.status !== 404) log.warn('capital', `API ${method} ${path.split('?')[0]} failed: ${e.message}`);
       reject(e);
     } finally { this.stats.inflight--; }
