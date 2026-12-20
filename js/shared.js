@@ -3,15 +3,16 @@
 const SIM = new URLSearchParams(location.search).has('sim');
 const owner = (() => { try { let id = sessionStorage.getItem('nexus.controller'); if (!id) sessionStorage.setItem('nexus.controller', id = crypto.randomUUID()); return id; } catch { return crypto.randomUUID(); } })();
 const call = async (path, method, body) => {
-  const r = await fetch(`/api/sync/${path}`, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Nexus': '1' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(10000), cache: 'no-store' });
+  const r = await fetch(`/api/sync/${path}`, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Nexus': '1' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(25000), cache: 'no-store' });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(data.error || 'Trade sync unavailable'), { status: r.status, code: data.code });
   return data;
 };
 export const shared = {
-  scope: null, controller: false, expiresAt: 0, lastError: '', timer: null, onLost: null,
+  scope: null, controller: false, expiresAt: 0, lastError: '', timer: null, onLost: null, netFails: 0,
   async bind(platform, account, environment) {
-    if (SIM || !account) return;
+    // A view-only browser tab must not acquire the shared lease and evict the elected engine tab.
+    if (SIM || !account || window.nexus?.keep?.isLeader === false) return;
     const next = { platform, account: String(account), environment };
     if (JSON.stringify(next) === JSON.stringify(this.scope)) return;
     this.release(); this.scope = next;
@@ -23,6 +24,7 @@ export const shared = {
     if (!this.scope || SIM) return false;
     try {
       const r = await call('lease', 'POST', { ...this.scope, owner });
+      this.netFails = 0;
       const was = this.controller;
       this.controller = r.controller; this.expiresAt = r.expiresAt || 0; this.lastError = '';
       if (was && !this.controller) this.onLost?.();
@@ -30,16 +32,26 @@ export const shared = {
       return this.controller;
     } catch (e) {
       const was = this.controller;
-      this.controller = false; this.expiresAt = 0; this.lastError = e.message;
-      if (was) this.onLost?.();
+      // A network blip ("Failed to fetch") is not another device taking the lease. Ride out a
+      // couple of failed renewals before declaring sync lost — otherwise one dropped request
+      // would stop automatic trading for the rest of the session.
+      this.netFails = (this.netFails || 0) + 1;
+      if (this.netFails >= 2) {
+        this.controller = false; this.expiresAt = 0; this.lastError = e.message;
+        if (was) this.onLost?.();
+      }
       showSyncStatus();
       return false;
     }
   },
   async assert() {
     if (SIM) return true;
-    if (!this.scope || !(await this.renew())) throw new Error(this.lastError || 'Automation is active on another device. This device is view only.');
-    return true;
+    if (!this.scope) throw new Error('Automation is active on another device. This device is view only.');
+    await this.renew();
+    if (this.controller) return true;
+    // Transient network failure: the last known lease is still valid, so trading may continue.
+    if (this.netFails > 0 && this.netFails < 2) return true;
+    throw new Error(this.lastError || 'Automation is active on another device. This device is view only.');
   },
   async trades() { return this.scope ? (await call(`trades?${new URLSearchParams(this.scope)}`, 'GET')).trades : []; },
   async publish(trade) {
@@ -50,7 +62,7 @@ export const shared = {
   release() {
     clearInterval(this.timer); this.timer = null;
     if (this.scope && this.controller) call('lease', 'POST', { ...this.scope, owner, release: true }).catch(() => {});
-    this.controller = false; this.expiresAt = 0;
+    this.controller = false; this.expiresAt = 0; this.netFails = 0;
   },
 };
 addEventListener('pagehide', () => shared.release());

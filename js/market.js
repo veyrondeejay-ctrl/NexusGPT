@@ -16,6 +16,7 @@ export class MarketFeed extends Emitter {
     this.retry = 0;
     this.watchdog = null;
     this.stopped = false;
+    this.generation = 0; // bumped on every stop/reconnect so a stale connection's loop can't keep working
   }
 
   // Volatility indices always; Jump and Step indices when switched on in Settings (this.extra is set by the app).
@@ -38,19 +39,30 @@ export class MarketFeed extends Emitter {
 
   stop() {
     this.stopped = true;
+    this.generation++;
     clearInterval(this.watchdog);
     this.socket?.close();
   }
 
+  // True while this connection is still the one the feed is using. A restart or reconnect bumps the
+  // generation, so a slow earlier attempt must stop touching the (new) socket — otherwise it keeps
+  // subscribing on a socket that is already closed and floods the log with "socket is not open".
+  current(gen, sock) { return !this.stopped && gen === this.generation && sock === this.socket; }
+
   async _connect() {
+    const gen = ++this.generation;
     this.state = 'connecting';
     this.emit('state', this.state);
+    const prev = this.socket;
     const sock = new DerivSocket('Market', WS_PUBLIC);
     this.socket = sock;
-    sock.on('close', () => { if (!this.stopped && this.socket === sock) this._reconnect(); });
+    if (prev && prev !== sock) { try { prev.close(); } catch { /* */ } } // never leave two feeds open
+    sock.on('close', () => { if (this.current(gen, sock)) this._reconnect(); });
     try {
       await sock.open();
+      if (!this.current(gen, sock)) { try { sock.close(); } catch { /* */ } return; }
       const r = await sock.send({ active_symbols: 'brief' });
+      if (!this.current(gen, sock)) { try { sock.close(); } catch { /* */ } return; }
       const all = r.active_symbols || [];
       this.symbols = all
         .filter((s) => this.wanted(s) && s.exchange_is_open !== 0 && s.is_trading_suspended !== 1)
@@ -61,12 +73,17 @@ export class MarketFeed extends Emitter {
       if (x.step && !this.symbols.some((m) => /^stp/i.test(m.symbol) || /^Step/i.test(m.name))) log.warn('market', 'Step indices are switched on, but Deriv lists none for this app right now');
       log.ok('market', `${this.symbols.length} markets available`, { symbols: this.symbols.map((s) => s.symbol) });
       this.emit('symbols', this.symbols);
-      for (const s of this.symbols) await this._subscribe(s);
+      for (const s of this.symbols) {
+        if (!this.current(gen, sock)) return;
+        await this._subscribe(s, sock, gen);
+      }
+      if (!this.current(gen, sock) || !sock.isOpen) return; // a socket that dropped mid-loop is not "live"
       this.state = 'live';
       this.retry = 0;
       this.emit('state', this.state);
-      this._loadSupport(); // background, not awaited
+      this._loadSupport(sock, gen); // background, not awaited
     } catch (e) {
+      if (!this.current(gen, sock)) return;
       log.error('market', `Market feed failed: ${e.message}`);
       this.state = 'error';
       this.emit('state', this.state);
@@ -77,6 +94,7 @@ export class MarketFeed extends Emitter {
   async _reconnect() {
     if (this._reconnecting) return;
     this._reconnecting = true;
+    const gen = ++this.generation; // the socket that dropped is no longer current
     this.state = 'reconnecting';
     this.emit('state', this.state);
     const delay = Math.min(30000, 1000 * 2 ** this.retry) + Math.random() * 500;
@@ -84,14 +102,14 @@ export class MarketFeed extends Emitter {
     log.warn('market', `Reconnecting market feed in ${(delay / 1000).toFixed(1)}s`);
     await sleep(delay);
     this._reconnecting = false;
-    if (this.stopped) return;
+    if (this.stopped || gen !== this.generation) return;
     try { this.socket?.close(); } catch { /* */ }
     for (const sym of this.buffers.keys()) this.emit('reset', { symbol: sym });
     await this._connect();
   }
 
-  async _subscribe(s) {
-    const sock = this.socket;
+  async _subscribe(s, sock = this.socket, gen = this.generation) {
+    if (!this.current(gen, sock) || !sock?.isOpen) return; // a newer feed owns the socket now
     try {
       const sub = await sock.subscribe(
         { ticks_history: s.symbol, count: BUFFER_MAX, end: 'latest', style: 'ticks', adjust_start_time: 1 },
@@ -138,11 +156,12 @@ export class MarketFeed extends Emitter {
     this.emit('tick', { symbol, buf, quote: q, epoch });
   }
 
-  async _loadSupport() {
+  async _loadSupport(sock = this.socket, gen = this.generation) {
     for (const s of this.symbols) {
+      if (!this.current(gen, sock) || !sock?.isOpen) return;
       if (this.support.has(s.symbol)) continue;
       try {
-        const r = await this.socket.send({ contracts_for: s.symbol });
+        const r = await sock.send({ contracts_for: s.symbol });
         const types = new Set((r.contracts_for?.available || []).map((c) => c.contract_type).filter(Boolean));
         if (types.size) this.support.set(s.symbol, types);
       } catch (e) {
@@ -150,6 +169,7 @@ export class MarketFeed extends Emitter {
       }
       await sleep(250);
     }
+    if (!this.current(gen, sock)) return;
     log.info('market', `Contract availability loaded for ${this.support.size} markets`);
     this.emit('support', this.support);
   }

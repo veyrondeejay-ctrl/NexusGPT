@@ -30,7 +30,7 @@ await t('invented ids discarded, only one TAKE kept, JSON mode used', async () =
   process.env.GROQ_API_KEY = 'k'; const r = await post(body, cookie);
   assert.equal(r.status, 200); assert.equal(r.json.decisions.length, 2);
   assert.deepEqual(r.json.decisions.map((d) => d.action), ['TAKE', 'SKIP']);
-  assert.equal(lastBody.response_format.type, 'json_object'); assert.equal(lastBody.model, 'openai/gpt-oss-120b'); assert.equal(lastBody.reasoning_effort, 'medium');
+  assert.equal(lastBody.response_format.type, 'json_object'); assert.equal(lastBody.model, 'openai/gpt-oss-20b'); assert.equal(lastBody.reasoning_effort, 'medium');
 });
 await t('GET reports configuration', async () => { const r = await (await realFetch(`${base}/api/ai/turbo`)).json(); assert.equal(r.configured, true); });
 await t('LangSmith: each AI call traced to the configured project', async () => {
@@ -50,9 +50,17 @@ await t('retired Groq model → asks Groq which models exist, switches and retri
   const { _resetModel } = await import('../server/ai/turbo.js'); _resetModel();
   process.env.GROQ_MODEL = 'llama-3.3-70b-versatile'; retired = ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b']; bodies.length = 0;
   const r = await post(body, cookie); assert.equal(r.status, 200); assert.equal(r.json.model, 'openai/gpt-oss-20b');
-  assert.deepEqual(bodies.map((b) => b.model), ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
+  assert.deepEqual(bodies.map((b) => b.model), ['llama-3.3-70b-versatile', 'openai/gpt-oss-20b']);
   bodies.length = 0; await post(body, cookie); assert.deepEqual(bodies.map((b) => b.model), ['openai/gpt-oss-20b'], 'remembers the working model');
   delete process.env.GROQ_MODEL; retired = []; _resetModel();
+});
+await t('routine Deriv calls use 20b while all-PRIME Capital opportunities may use 120b', async () => {
+  const { _resetModel } = await import('../server/ai/turbo.js'); _resetModel(); delete process.env.GROQ_MODEL;
+  bodies.length = 0; let r = await post(body, cookie); assert.equal(r.status, 200); assert.equal(bodies[0].model, 'openai/gpt-oss-20b');
+  capAns = { take: 'S1', conf: 80, why: 'best prime setup' };
+  r = await post({ platform: 'capital', candidates: [{ id: 'S1', st: 'PRIME' }], context: { slots: 1 } }, cookie);
+  assert.equal(r.status, 200); assert.equal(bodies.at(-1).model, 'openai/gpt-oss-120b');
+  capAns = null; _resetModel();
 });
 await t('if Groq rejects the reasoning options, asks again without them', async () => {
   rejectReasoning = true; bodies.length = 0; const r = await post(body, cookie); rejectReasoning = false;
@@ -60,7 +68,7 @@ await t('if Groq rejects the reasoning options, asks again without them', async 
 });
 await t('Groq daily limit on one model → switches to another Groq model with its own budget', async () => {
   const { _resetModel } = await import('../server/ai/turbo.js'); _resetModel(); dailyOut = ['openai/gpt-oss-120b']; bodies.length = 0;
-  const r = await post(body, cookie); assert.equal(r.status, 200); assert.deepEqual(bodies.map((b) => b.model), ['openai/gpt-oss-120b', 'openai/gpt-oss-20b']);
+  const r = await post(body, cookie); assert.equal(r.status, 200); assert.deepEqual(bodies.map((b) => b.model), ['openai/gpt-oss-20b']);
 });
 await t('all Groq models out for the day → clear 429 with when it comes back', async () => {
   const { _resetModel } = await import('../server/ai/turbo.js'); _resetModel(); dailyOut = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'llama-3.3-70b-versatile'];

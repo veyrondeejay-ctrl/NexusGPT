@@ -1,0 +1,56 @@
+name: nexus-ops
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:1
+    container_name: nexus-uptime-kuma
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3002:3001"
+    volumes:
+      - uptime-kuma-data:/app/data
+    mem_limit: 256m
+    cpus: 0.15
+    cpu_shares: 64
+    security_opt:
+      - no-new-privileges:true
+
+  changedetection:
+    image: dgtlmoon/changedetection.io:latest
+    container_name: nexus-changedetection
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3004:5000"
+    volumes:
+      - changedetection-data:/datastore
+    environment:
+      WEBDRIVER_URL: ""
+      PLAYWRIGHT_DRIVER_URL: ""
+      BASE_URL: "http://127.0.0.1:3004"
+    mem_limit: 192m
+    cpus: 0.10
+    cpu_shares: 64
+    security_opt:
+      - no-new-privileges:true
+
+  metabase:
+    image: metabase/metabase:latest
+    container_name: nexus-metabase
+    profiles: ["analytics"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3003:3000"
+    volumes:
+      - metabase-data:/metabase-data
+    environment:
+      MB_DB_FILE: /metabase-data/metabase.db
+      MB_JETTY_HOST: 0.0.0.0
+      JAVA_TOOL_OPTIONS: "-Xms128m -Xmx512m"
+    mem_limit: 768m
+    cpus: 1.00
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  uptime-kuma-data:
+  changedetection-data:
+  metabase-data:

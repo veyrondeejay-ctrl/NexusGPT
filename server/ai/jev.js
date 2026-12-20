@@ -11,8 +11,9 @@ const TYPESAFE = 'https://api.typesafe.ai/v1/systemone';
 // OpenRouter (sk-or-…): pay-per-token, can be topped up with USDC — Jev costs about $0.04 per million input tokens.
 const OPENROUTER = 'https://openrouter.ai/api/alpha/decisions';
 const OR_SYSTEMONE = 'https://openrouter.ai/api/v1/systemone'; // mentioned by third-party guides; last resort only
+const JEV_MODEL = process.env.JEV_MODEL || 'typesafe/jev-latest';
 const routeFor = (via) => (via === 'gateway' ? URLS.map((u) => ({ url: u, model: 'typesafe-ai/jev' }))
-  : via === 'openrouter' ? [{ url: OPENROUTER, model: 'typesafe/jev-1.13' }, { url: OPENROUTER, model: 'typesafe/jev-1.13', optionsStyle: true }, { url: OR_SYSTEMONE, model: 'typesafe/jev-1.13' }]
+  : via === 'openrouter' ? [{ url: OPENROUTER, model: JEV_MODEL }, { url: OPENROUTER, model: JEV_MODEL, optionsStyle: true }, { url: OR_SYSTEMONE, model: JEV_MODEL }]
   : [{ url: TYPESAFE, model: null }]);
 const HOST = (u) => (u === TYPESAFE ? 'TypeSafe' : u.includes('openrouter') ? 'OpenRouter' : 'Vercel AI Gateway');
 // OpenRouter's Decisions API may take choice options as a list; keep the descriptions in the instructions.
@@ -44,23 +45,23 @@ export default async function handler(req, res) {
     let r, urlUsed = URLS[0], j = {};
     const payload = { state, questions: tidy(questions) };
     const tried = []; // every refusal, so the message shows the real reason (e.g. OpenRouter's) rather than the last fallback
-    const note = async (res, url) => { const b = await res.clone().json().catch(() => ({})); tried.push({ host: HOST(url), status: res.status, msg: String(b.message || b.error?.message || b.error || '').replace(/\s+/g, ' ').slice(0, 140) }); };
+    const note = (body, status, url) => { tried.push({ host: HOST(url), status, msg: String(body.message || body.error?.message || body.error || '').replace(/\s+/g, ' ').slice(0, 140) }); };
     let lastKey = null;
     for (const { key, url, model, alt } of plan(jevKeys)) { // a rejected/refused key (e.g. Gateway without a card) falls through to the next
       if (lastKey && key === lastKey.key && lastKey.dead) continue;
       urlUsed = url;
       const body = { ...(model ? { model } : {}), state: payload.state, questions: alt ? optionsStyle(payload.questions) : payload.questions };
       r = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(6000), headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', ...(url.includes('openrouter') ? { 'HTTP-Referer': 'https://nexusbyprompt.netlify.app', 'X-Title': 'Nexus' } : {}) }, body: JSON.stringify(body) });
+      j = await r.json().catch(() => ({}));
       if (r.ok) { bestRoute.set(key, { url, alt }); deadKey.delete(key); break; }
       if (bestRoute.get(key)?.url === url) bestRoute.delete(key);
-      await note(r, url);
+      note(j, r.status, url);
       lastKey = { key, dead: false };
       if (r.status === 404 || r.status === 405) continue; // endpoint not available → try the other path
       if (url.includes('openrouter') && (r.status === 400 || r.status === 422 || r.status >= 500)) continue; // try the next OpenRouter path / shape
       if (r.status === 401 || r.status === 402 || r.status === 403 || r.status >= 500) { lastKey.dead = true; if (r.status !== 500 && r.status < 500) deadKey.set(key, Date.now() + 600e3); continue; } // skip this key's other routes
       break;
     }
-    j = await r.json().catch(() => ({}));
     const ms = Date.now() - t0;
     if (!r.ok) {
       const first = tried.find((x) => x.host === 'OpenRouter') || tried[0] || { host: HOST(urlUsed), status: r.status, msg: '' };

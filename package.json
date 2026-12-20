@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "node tools/devserver.mjs",
-    "test": "node tests/account.api.test.mjs && node tests/lessons.test.mjs && node tests/pure.test.mjs && node tests/api.test.mjs && node tests/capital.pure.test.mjs && node tests/capital.timing.test.mjs && node tests/capital.api.test.mjs && node tests/turbo.api.test.mjs && node tests/crypto.api.test.mjs && node tests/netlify.test.mjs && node tests/prefs.api.test.mjs && node tests/store.redis.test.mjs && node tests/jev.builtin.test.mjs && node tests/support.api.test.mjs",
+    "test": "node tests/account.api.test.mjs && node tests/lessons.test.mjs && node tests/pure.test.mjs && node tests/api.test.mjs && node tests/capital.pure.test.mjs && node tests/capital.timing.test.mjs && node tests/capital.api.test.mjs && node tests/turbo.api.test.mjs && node tests/crypto.api.test.mjs && node tests/netlify.test.mjs && node tests/prefs.api.test.mjs && node tests/store.redis.test.mjs && node tests/deriv.socket.test.mjs && node tests/deriv.status.test.mjs && node tests/versions.test.mjs && node tests/jev.builtin.test.mjs && node tests/support.api.test.mjs",
     "local": "node tools/devserver.mjs",
     "ai-check": "node tools/ai-check.mjs",
     "backtest": "node tools/backtest-deriv.mjs"

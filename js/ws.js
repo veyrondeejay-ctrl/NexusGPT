@@ -7,18 +7,27 @@ const TRADE_GROUP = new Set(['proposal', 'proposal_open_contract', 'buy', 'sell'
 const BALANCE_GROUP = new Set(['balance', 'statement']);
 const PORTFOLIO_GROUP = new Set(['portfolio', 'profit_table']);
 
-// Sliding one-minute window per budget row (Deriv counts related calls together).
+// Sliding one-minute window per budget row (Deriv counts related calls together), plus even pacing so a
+// burst (stake probe, payout refresh) can't trip the server's per-minute window, plus a backoff after the
+// server has actually rejected a call with RateLimit.
 export class RateLimiter {
   constructor() {
-    this.rows = { trade: { max: TRADE_BUDGET_PER_MIN, ts: [] }, balance: { max: 80, ts: [] }, portfolio: { max: 25, ts: [] }, other: { max: OTHER_BUDGET_PER_MIN, ts: [] } };
+    this.rows = { trade: { max: TRADE_BUDGET_PER_MIN, ts: [], last: 0 }, balance: { max: 80, ts: [], last: 0 }, portfolio: { max: 25, ts: [], last: 0 }, other: { max: OTHER_BUDGET_PER_MIN, ts: [], last: 0 } };
     this.rejected = 0;
+    this.backoff = {}; // row name -> ms timestamp until which this row is paused
   }
   rowFor(type) {
-    if (type === 'ping') return null;
+    if (type === 'ping' || type === 'forget' || type === 'forget_all') return null;
     if (TRADE_GROUP.has(type)) return this.rows.trade;
     if (BALANCE_GROUP.has(type)) return this.rows.balance;
     if (PORTFOLIO_GROUP.has(type)) return this.rows.portfolio;
     return this.rows.other;
+  }
+  rowName(type) {
+    if (TRADE_GROUP.has(type)) return 'trade';
+    if (BALANCE_GROUP.has(type)) return 'balance';
+    if (PORTFOLIO_GROUP.has(type)) return 'portfolio';
+    return 'other';
   }
   prune(row, now) { while (row.ts.length && now - row.ts[0] > 60_000) row.ts.shift(); }
   // ms to wait before this call may go out (0 = now)
@@ -27,9 +36,17 @@ export class RateLimiter {
     if (!row) return 0;
     const now = Date.now();
     this.prune(row, now);
-    return row.ts.length < row.max ? 0 : 60_000 - (now - row.ts[0]) + 5;
+    let ms = 0;
+    if (row.ts.length >= row.max) ms = 60_000 - (now - row.ts[0]) + 5;
+    // Pace the row evenly (one call per 60s/max) so bursts stay inside the server window.
+    if (row.last) ms = Math.max(ms, 60_000 / row.max - (now - row.last));
+    const until = this.backoff[this.rowName(type)] || 0;
+    if (until > now) ms = Math.max(ms, until - now);
+    return ms;
   }
-  take(type) { const row = this.rowFor(type); if (row) row.ts.push(Date.now()); }
+  take(type) { const row = this.rowFor(type); if (row) { const now = Date.now(); row.ts.push(now); row.last = now; } }
+  // The server rejected a call: pause this budget row so we don't keep hammering it.
+  penalize(type, ms) { const name = this.rowName(type); const until = Date.now() + ms; this.backoff[name] = Math.max(this.backoff[name] || 0, until); }
   used(name) { const row = this.rows[name]; this.prune(row, Date.now()); return row.ts.length; }
   snapshot() { return Object.fromEntries(Object.entries(this.rows).map(([k, r]) => [k, `${this.used(k)}/${r.max}`])); }
 }
@@ -133,7 +150,11 @@ export class DerivSocket extends Emitter {
       if (msg.error) {
         this.reqSubs.delete(msg.req_id);
         log.count(`api_error.${msg.error.code}`);
-        if (msg.error.code === 'RateLimit') { log.warn('ws', `Rate limited on ${msg.msg_type}`); this.limiter.rejected++; }
+        if (msg.error.code === 'RateLimit') {
+          log.warn('ws', `Rate limited on ${msg.msg_type} — pausing that budget for ${msg.msg_type === 'proposal' || msg.msg_type === 'buy' ? 20 : 10}s`);
+          this.limiter.rejected++;
+          this.limiter.penalize(msg.msg_type, TRADE_GROUP.has(msg.msg_type) ? 20_000 : 10_000);
+        }
         p.reject(Object.assign(new Error(msg.error.message), { code: msg.error.code, msg }));
       } else p.resolve(msg);
     } else if (msg.error && !handler) {
@@ -145,13 +166,14 @@ export class DerivSocket extends Emitter {
   // Send one request; resolves with the first response. Waits for rate budget unless it is urgent.
   async send(req, { timeout = 20000, onMessage = null } = {}) {
     const type = msgTypeOf(req);
+    if (!this.isOpen) throw Object.assign(new Error(`${this.name} socket is not open`), { code: 'Disconnected' });
     let wait = this.limiter.wait(type);
     if (wait > 0) {
       log.count('rate.waits');
       if (wait > 30000) throw Object.assign(new Error(`Local rate budget for ${type} exhausted`), { code: 'LocalRateLimit' });
       await new Promise((r) => setTimeout(r, wait));
+      if (!this.isOpen) throw Object.assign(new Error(`${this.name} socket is not open`), { code: 'Disconnected' });
     }
-    if (!this.isOpen) throw Object.assign(new Error(`${this.name} socket is not open`), { code: 'Disconnected' });
     const req_id = this.reqId++;
     const payload = { ...req, req_id };
     if (onMessage) this.reqSubs.set(req_id, onMessage);

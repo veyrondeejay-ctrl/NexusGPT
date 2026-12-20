@@ -1,6 +1,9 @@
 // Redis (Upstash REST) store: round trips, prefix listing, delete, config precedence, and the real point of it —
 // an account made on one server instance is still there on a brand-new instance (empty caches), like on Vercel.
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 const TEST_PIN = '4826'; // dummy PIN for this test only
 process.env.NEXUS_ADMIN_PIN = TEST_PIN; process.env.NEXUS_SESSION_SECRET = 'test-secret-test-secret-0123456789';
 const realFetch = globalThis.fetch;
@@ -9,6 +12,7 @@ const globRe = (g) => new RegExp('^' + g.replace(/\\(.)/g, (_, c) => '\u0000' + 
 globalThis.fetch = async (url, init) => {
   if (!String(url).startsWith('https://fake-redis.example')) return realFetch(url, init);
   calls++; lastAuth = init.headers.Authorization;
+  assert.ok(init.signal, 'Redis REST requests must have a timeout signal');
   const [c, ...a] = JSON.parse(init.body); let result = null;
   if (c === 'GET') result = data.has(a[0]) ? data.get(a[0]) : null;
   else if (c === 'SET') { data.set(a[0], a[1]); result = 'OK'; }
@@ -19,7 +23,7 @@ globalThis.fetch = async (url, init) => {
 };
 let n = 0; const t = async (name, fn) => { try { await fn(); n++; console.log('ok  -', name); } catch (e) { console.error('FAIL -', name, '\n', e); process.exitCode = 1; } };
 
-const { redisConfig, redisStore, prefsStore } = await import('../server/_lib/store.js');
+const { redisConfig, redisStore, prefsStore, sqliteStore } = await import('../server/_lib/store.js');
 for (const k of ['KV_REST_API_URL', 'KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN']) delete process.env[k];
 
 await t('no Redis env → no config, and the store is the in-memory one (persistent: false)', async () => {
@@ -50,6 +54,18 @@ await t('a Redis failure surfaces as an error (never silently "not found")', asy
   const bad = redisStore({ url: 'https://fake-redis.example', token: 'x' });
   const f = globalThis.fetch; globalThis.fetch = async () => new Response(JSON.stringify({ error: 'WRONGPASS' }), { status: 401 });
   await assert.rejects(() => bad.get('a'), /WRONGPASS/); globalThis.fetch = f;
+});
+await t('local SQLite store persists values and lists prefixed keys', async () => {
+  if (Number(process.versions.node.split('.')[0]) < 22) { console.log('skip - node:sqlite requires Node 22+'); return; }
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nexus-kv-'));
+  try {
+    const s = await sqliteStore(path.join(dir, 'state.sqlite'));
+    assert.equal(s.driver, 'sqlite'); assert.equal(s.persistent, true);
+    await s.set('lease-a', { owner: 'A', expiresAt: 123 }); await s.set('trade-a', [{ id: 't1' }]);
+    assert.deepEqual(await s.get('lease-a'), { owner: 'A', expiresAt: 123 });
+    assert.deepEqual(await s.list('lease-'), ['lease-a']);
+    assert.deepEqual(await (await sqliteStore(path.join(dir, 'state.sqlite'))).get('trade-a'), [{ id: 't1' }]);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
 await t('admin PIN login survives a fresh server instance (the Vercel logout bug)', async () => {
   const acct = await import('../server/_lib/account.js');

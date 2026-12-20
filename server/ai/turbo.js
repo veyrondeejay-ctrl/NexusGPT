@@ -9,9 +9,19 @@ import { traceLLM, tracingOn } from '../_lib/langsmith.js';
 // GROQ_MODEL if set, else the first of PREFERRED; if Groq says a model is gone, it asks Groq which models
 // this key can use, switches to the best available one, and retries once — no redeploy needed.
 export const PREFERRED = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
-let active = null;
-const MODEL = () => active || process.env.GROQ_MODEL || PREFERRED[0];
-export const _resetModel = () => { active = null; exhausted?.clear?.(); modelsCache = null; };
+const ROUTINE_MODELS = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
+let activeByTier = { prime: null, routine: null };
+const isPrimeBatch = (platform, candidates, context = {}) => platform === 'capital'
+  ? Number(context.slots ?? 1) > 0 && candidates.length > 0 && candidates.every((c) => c.st === 'PRIME')
+  : platform === 'deriv' && candidates.length > 0 && candidates.every((c) => c.st === 'READY');
+const MODELS_FOR = (tier) => tier === 'prime' ? PREFERRED : ROUTINE_MODELS;
+const DEFAULT_MODEL = (tier) => {
+  const configured = String(process.env.GROQ_MODEL || '').trim();
+  if (tier === 'routine' && configured === 'openai/gpt-oss-120b') return ROUTINE_MODELS[0];
+  return configured || MODELS_FOR(tier)[0];
+};
+const MODEL = (tier = 'routine') => activeByTier[tier] || DEFAULT_MODEL(tier);
+export const _resetModel = () => { activeByTier = { prime: null, routine: null }; exhausted?.clear?.(); modelsCache = null; };
 // Groq's free tier has a daily token budget per model. When one model's budget is used up, the others still have theirs.
 const DAILY = (r, j) => r.status === 429 && /per day|TPD|RPD/i.test(j.error?.message || '');
 export function retryAfterSec(msg = '') {
@@ -30,12 +40,12 @@ async function availableModels() {
   modelsCache = { at: Date.now(), set: new Set((j.data || []).filter((m) => m.active !== false).map((m) => m.id)) };
   return modelsCache.set;
 }
-async function pickAvailable(tried) {
+async function pickAvailable(tried, tier = 'routine') {
   const r = await fetch('https://api.groq.com/openai/v1/models', { headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}` }, signal: AbortSignal.timeout(5000) });
   const j = await r.json().catch(() => ({}));
   const have = new Set((j.data || []).filter((m) => m.active !== false).map((m) => m.id));
-  return PREFERRED.find((m) => have.has(m) && !tried.has(m))
-    || [...have].find((m) => !tried.has(m) && /gpt-oss-120b|qwen|llama|gpt-oss/i.test(m) && !/guard|whisper|tts|embed/i.test(m)) || null;
+  return MODELS_FOR(tier).find((m) => have.has(m) && !tried.has(m))
+    || [...have].find((m) => !tried.has(m) && (tier === 'prime' || m !== 'openai/gpt-oss-120b') && /gpt-oss|qwen|llama/i.test(m) && !/guard|whisper|tts|embed/i.test(m)) || null;
 }
 
 function groqBody(model, messages, plain = false) {
@@ -68,7 +78,7 @@ Reply ONLY JSON: {"take":"<id>"|null,"conf":0-100,"why":"<max 12 words>","close"
 };
 
 export default async function handler(req, res) {
-  if (req.method === 'GET') return res.status(200).json({ ok: true, configured: !!process.env.GROQ_API_KEY, model: MODEL(), tracing: tracingOn(), project: tracingOn() ? (process.env.LANGSMITH_PROJECT || 'nexus') : null });
+  if (req.method === 'GET') return res.status(200).json({ ok: true, configured: !!process.env.GROQ_API_KEY, model: MODEL('routine'), tracing: tracingOn(), project: tracingOn() ? (process.env.LANGSMITH_PROJECT || 'nexus') : null });
   if (!guard(req, res, 'POST')) return;
   try {
     let signed = false;
@@ -81,31 +91,35 @@ export default async function handler(req, res) {
     if (!Array.isArray(candidates) || candidates.length > 25 || (!candidates.length && !(platform === 'capital' && posIds.size))) return res.status(400).json({ error: 'Provide 1–25 candidates' });
     const ids = new Set(candidates.map((c) => String(c.id)));
     const t0 = Date.now();
+    const tier = isPrimeBatch(platform, candidates, context) ? 'prime' : 'routine';
+    const selectedModel = MODEL(tier);
     const messages = [{ role: 'system', content: SYSTEM[platform] }, { role: 'user', content: JSON.stringify({ context, candidates }) }];
-    const meta = { platform, model: MODEL(), ls_provider: 'groq', ls_model_name: MODEL(), candidates: candidates.length };
-    let r = await callGroq(MODEL(), messages);
-    let j = await r.clone().json().catch(() => ({}));
-    const tried = new Set([MODEL()]);
+    const meta = { platform, tier, model: selectedModel, ls_provider: 'groq', ls_model_name: selectedModel, candidates: candidates.length };
+    let r = await callGroq(selectedModel, messages);
+    let j = await r.json().catch(() => ({}));
+    const tried = new Set([selectedModel]);
     for (let i = 0; i < 3 && !r.ok && GONE(r, j); i++) {
-      const next = await pickAvailable(tried).catch(() => null);
+      const next = await pickAvailable(tried, tier).catch(() => null);
       if (!next) break;
-      console.warn(`[nexus] Groq model ${MODEL()} unavailable — switching to ${next}`);
-      tried.add(next); active = next; meta.model = meta.ls_model_name = next;
-      r = await callGroq(next, messages); j = await r.clone().json().catch(() => ({}));
+      console.warn(`[nexus] Groq model ${meta.model} unavailable — switching to ${next}`);
+      tried.add(next); activeByTier[tier] = next; meta.model = meta.ls_model_name = next;
+      r = await callGroq(next, messages); j = await r.json().catch(() => ({}));
     }
     // Daily free budget used up on this model → use another Groq model (separate budget) until it resets.
     for (let i = 0; i < 3 && DAILY(r, j); i++) {
       exhausted.set(meta.model, Date.now() + (retryAfterSec(j.error?.message) || 600) * 1000);
       const have = await availableModels().catch(() => null);
-      const next = PREFERRED.find((m) => !tried.has(m) && !((exhausted.get(m) || 0) > Date.now()) && (!have || have.has(m)));
+      const next = MODELS_FOR(tier).find((m) => !tried.has(m) && !((exhausted.get(m) || 0) > Date.now()) && (!have || have.has(m)));
       if (!next) break;
       console.warn(`[nexus] Groq daily limit on ${meta.model} — using ${next} until it resets`);
-      tried.add(next); active = next; meta.model = meta.ls_model_name = next;
-      r = await callGroq(next, messages); j = await r.clone().json().catch(() => ({}));
+      tried.add(next); activeByTier[tier] = next; meta.model = meta.ls_model_name = next;
+      r = await callGroq(next, messages); j = await r.json().catch(() => ({}));
     }
     // If Groq rejects the reasoning settings for this model, ask again without them.
-    if (r.status === 400 && /reasoning/i.test(j.error?.message || '')) r = await callGroq(MODEL(), messages, true);
-    j = await r.json().catch(() => ({}));
+    if (r.status === 400 && /reasoning/i.test(j.error?.message || '')) {
+      r = await callGroq(meta.model, messages, true);
+      j = await r.json().catch(() => ({}));
+    }
     if (!r.ok) {
       await traceLLM({ name: `Turbo AI · ${platform}`, messages, error: j.error?.message || `Groq error ${r.status}`, start: t0, end: Date.now(), metadata: meta, tags: [platform, 'error'] });
       if (r.status === 429) {
@@ -131,6 +145,6 @@ export default async function handler(req, res) {
       .map((d) => (d.action === 'TAKE' && ++takes > 1 ? { ...d, action: 'SKIP', reason: `(extra pick dropped) ${d.reason}` } : d));
     const takesList = decisions.filter((d) => d.action === 'TAKE').map((d) => d.id);
     const traceId = await traceLLM({ name: `Turbo AI · ${platform}`, messages, output: { ...j, nexus: { decisions, takes: takesList } }, start: t0, end: Date.now(), metadata: { ...meta, takes: takesList.length }, tags: [platform, takesList.length ? 'take' : 'skip'] });
-    res.status(200).json({ ok: true, traceId, model: MODEL(), latencyMs: Date.now() - t0, decisions, closes, summary: String(out.summary || '').slice(0, 240), usage: j.usage || null });
+    res.status(200).json({ ok: true, traceId, model: meta.model, latencyMs: Date.now() - t0, decisions, closes, summary: String(out.summary || '').slice(0, 240), usage: j.usage || null });
   } catch (err) { sendError(res, err.name === 'TimeoutError' ? Object.assign(new Error('Turbo AI timed out'), { status: 504 }) : err); }
 }

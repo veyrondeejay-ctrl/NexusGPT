@@ -4,8 +4,34 @@
 // 2) Netlify Blobs (free, built in on Netlify).
 // 3) Anywhere neither is available (local dev, tests), memory for the life of the process, persistent: false,
 //    so callers can say so honestly.
+import fs from 'node:fs';
+import path from 'node:path';
+
 const mem = new Map();
 const memoryStore = { persistent: false, async get(k) { return mem.has(k) ? JSON.parse(mem.get(k)) : null; }, async set(k, v) { mem.set(k, JSON.stringify(v)); }, async list(prefix = '') { return [...mem.keys()].filter((k) => k.startsWith(prefix)); } };
+let localSqlite = null;
+export async function sqliteStore(file = env('NEXUS_SQLITE_PATH')) {
+  if (localSqlite && localSqlite.file === file) return localSqlite.store;
+  if (!file) throw new Error('NEXUS_SQLITE_PATH is required for the SQLite store');
+  const abs = path.resolve(file);
+  fs.mkdirSync(path.dirname(abs), { recursive: true, mode: 0o700 });
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(abs);
+  try { fs.chmodSync(abs, 0o600); } catch { /* existing file permissions may be managed by ops */ }
+  db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=3000; CREATE TABLE IF NOT EXISTS nexus_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)');
+  const getStmt = db.prepare('SELECT value FROM nexus_kv WHERE key = ?');
+  const putStmt = db.prepare('INSERT INTO nexus_kv (key,value,updated_at) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at');
+  const delStmt = db.prepare('DELETE FROM nexus_kv WHERE key = ?');
+  const listStmt = db.prepare('SELECT key FROM nexus_kv WHERE substr(key,1,?) = ? ORDER BY key');
+  const store = {
+    persistent: true, driver: 'sqlite',
+    async get(k) { const row = getStmt.get(String(k)); if (!row) return null; try { return JSON.parse(row.value); } catch { return null; } },
+    async set(k, v) { if (v === null) delStmt.run(String(k)); else putStmt.run(String(k), JSON.stringify(v), Date.now()); },
+    async list(prefix = '') { return listStmt.all(String(prefix).length, String(prefix)).map((x) => x.key); },
+  };
+  localSqlite = { file: abs, store };
+  return store;
+}
 let blobs = null; // the @netlify/blobs module (or false when it isn't available)
 
 // ---- Upstash Redis (REST). One command per request: POST the command as a JSON array, read { result }.
@@ -19,7 +45,7 @@ const KEY_PREFIX = 'nexus:';
 const globEscape = (s) => s.replace(/[\\*?[\]]/g, '\\$&');
 export function redisStore({ url, token }) {
   const cmd = async (...args) => {
-    const r = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
+    const r = await fetch(url, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(args), signal: AbortSignal.timeout(15000) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.error) throw new Error(`Redis: ${j.error || r.status}`);
     return j.result;
@@ -44,6 +70,7 @@ export function redisStore({ url, token }) {
 // client kept from an earlier invocation fails with "Failed to decode token: Token expired". Creating one is cheap.
 export async function prefsStore() {
   if (globalThis.__nexusStore) return globalThis.__nexusStore; // test hook
+  if (env('NEXUS_STORE_DRIVER').toLowerCase() === 'sqlite') return sqliteStore();
   const rc = redisConfig(); if (rc) return redisStore(rc);
   if (blobs === null) {
     try { blobs = await import('@netlify/blobs'); }
