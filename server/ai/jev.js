@@ -11,8 +11,9 @@ const TYPESAFE = 'https://api.typesafe.ai/v1/systemone';
 // OpenRouter (sk-or-…): pay-per-token, can be topped up with USDC — Jev costs about $0.04 per million input tokens.
 const OPENROUTER = 'https://openrouter.ai/api/alpha/decisions';
 const OR_SYSTEMONE = 'https://openrouter.ai/api/v1/systemone'; // mentioned by third-party guides; last resort only
+const JEV_MODEL = process.env.JEV_MODEL || 'typesafe/jev-latest';
 const routeFor = (via) => (via === 'gateway' ? URLS.map((u) => ({ url: u, model: 'typesafe-ai/jev' }))
-  : via === 'openrouter' ? [{ url: OPENROUTER, model: 'typesafe/jev-1.13' }, { url: OPENROUTER, model: 'typesafe/jev-1.13', optionsStyle: true }, { url: OR_SYSTEMONE, model: 'typesafe/jev-1.13' }]
+  : via === 'openrouter' ? [{ url: OPENROUTER, model: JEV_MODEL }, { url: OPENROUTER, model: JEV_MODEL, optionsStyle: true }, { url: OR_SYSTEMONE, model: JEV_MODEL }]
   : [{ url: TYPESAFE, model: null }]);
 const HOST = (u) => (u === TYPESAFE ? 'TypeSafe' : u.includes('openrouter') ? 'OpenRouter' : 'Vercel AI Gateway');
 // OpenRouter's Decisions API may take choice options as a list; keep the descriptions in the instructions.
