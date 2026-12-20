@@ -253,15 +253,15 @@ t('strategy gate: unproven strategy setups stay in shadow; proven ones trade; lo
   assert.equal(strategyGate({ rec: { ...base, n: 200, lb: 0.521, proven: true, status: 'PROVEN' }, evCons: 0.03, edgePct: 0.5 }).state, 'WATCH');
   assert.equal(strategyGate({ rec: base, evCons: 0.05, requireProof: false }).trade, true); // old behaviour when switched off
 });
-t('daily guard-rails: loss limit and sessions per day; a stop no longer blocks a new session', () => {
-  const S = { dailyLossLimit: 10, maxSessionsPerDay: 2 };
+t('daily guard-rails: loss limit only; a stop or a long day no longer blocks a new session', () => {
+  const S = { dailyLossLimit: 10 };
   const t0 = new Date(2026, 11, 15, 10, 0).getTime();
-  let d = Rk.dailySession(null, t0);
+  let d = null;
   assert.equal(Rk.dailyCheck(S, d, t0).ok, true);
   d = Rk.dailyAdd(d, -4, t0); assert.equal(Rk.dailyRoom(S, d, t0), 6);
   assert.equal(Rk.dailyCheck(S, d, t0 + 10 * 60e3).ok, true); // the post-stop cooldown was removed
-  d = Rk.dailySession(d, t0 + 10 * 60e3); assert.equal(Rk.dailyCheck(S, d, t0 + 40 * 60e3).reason, 'daily_sessions');
-  d = Rk.dailyAdd({ ...d, sessions: 0 }, -6, t0); assert.equal(Rk.dailyCheck(S, d, t0 + 40 * 60e3).reason, 'daily_loss');
+  assert.equal(Rk.dailyCheck(S, d, t0 + 40 * 60e3).ok, true); // there is no session-count limit any more
+  d = Rk.dailyAdd(d, -6, t0); assert.equal(Rk.dailyCheck(S, d, t0 + 40 * 60e3).reason, 'daily_loss');
   assert.equal(Rk.dailyCheck(S, d, new Date(2026, 11, 16, 9).getTime()).ok, true); // tomorrow
   assert.equal(Rk.dailyRoom({ dailyLossLimit: 0 }, d, t0), Infinity);
 });
