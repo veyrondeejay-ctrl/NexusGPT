@@ -541,7 +541,6 @@ function renderAutomation(el, c) {
         <div class="grid g3">
           ${numField(s, 'dailyLossLimit', 'Daily loss limit ($)', '0 = off · caps each session\'s stop-loss too')}
           ${numField(s, 'maxSessionsPerDay', 'Sessions per day', '0 = no limit', '1')}
-          ${numField(s, 'cooldownAfterStopMin', 'Rest after a stop (min)', 'After a stop-loss or losing streak', '1')}
         </div>
         ${toggle(s, 'strategyProof', 'Strategies must prove themselves first', 'On (recommended): a strategy signal uses real stake only after its own shadow record is proven, like every other setup.')}
       </div>

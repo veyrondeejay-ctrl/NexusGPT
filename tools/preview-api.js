@@ -31,7 +31,7 @@
       demo: { visits: db.demoVisits.length, people: db.demoVisits.length ? 1 : 0, today: db.demoVisits.filter(function (x) { return t - x < DAY; }).length, since: db.demoVisits[0] || null } };
   };
   var ROUTES = {
-    'version': function () { return ok({ platform: 'preview', deriv: '2.10.0', capital: '2.5.0', crypto: '2.2.0', build: 'preview' }); },
+    'version': function () { return ok({ platform: 'preview', deriv: '2.10.0', capital: '2.6.0', crypto: '2.2.0', build: 'preview' }); },
     'health': function () { return ok({}); },
     'stats': function (b) { if (b && b.kind === 'visit') { db.visits.push(now()); save(); } return ok({}); },
     'prefs': function () { return ok({ prefs: null }); },

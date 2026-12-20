@@ -34,10 +34,22 @@ export class CapApi {
     this.stats.calls++; this.stats.inflight++;
     try {
       let json, status;
-      if (window.__capApi) ({ status, json } = await window.__capApi(method, path, body));
-      else {
-        const r = await fetch('/api/capital/proxy', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Nexus': '1' }, body: JSON.stringify({ method, path, body }), signal: AbortSignal.timeout(20000) });
-        status = r.status; json = await r.json().catch(() => ({}));
+      // A dropped connection ("Failed to fetch") is worth one retry for reads; never retry an
+      // order/close, which could be executed twice.
+      const attempts = method === 'GET' ? 2 : 1;
+      for (let i = 0; ; i++) {
+        try {
+          if (window.__capApi) ({ status, json } = await window.__capApi(method, path, body));
+          else {
+            const r = await fetch('/api/capital/proxy', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Nexus': '1' }, body: JSON.stringify({ method, path, body }), signal: AbortSignal.timeout(20000) });
+            status = r.status; json = await r.json().catch(() => ({}));
+          }
+          break;
+        } catch (e) {
+          const network = e.name === 'TypeError' || e.name === 'TimeoutError' || e.name === 'AbortError';
+          if (i + 1 >= attempts || !network) throw e;
+          await new Promise((r) => setTimeout(r, 400));
+        }
       }
       if (status >= 400) throw Object.assign(new Error(json.errorCode || json.error || `HTTP ${status}`), { status, code: json.errorCode || json.code });
       resolve(json);

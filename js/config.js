@@ -29,8 +29,11 @@ export const PRIOR_WEIGHT = 400; // shrinkage toward the fair-RNG probability
 export const STAKE_PROBE = [0.35, 1, 2, 5];
 export const PAYOUT_TTL_MS = 10 * 60 * 1000;
 
-// Shared WebSocket budget (Deriv: 360/min for proposal+buy+sell+proposal_open_contract)
-export const TRADE_BUDGET_PER_MIN = 280;
+// Shared WebSocket budgets. Deriv's current WebSocket limits (per authenticated user, or per IP for the
+// public feed): proposal + proposal_open_contract + buy + sell share 80/min, portfolio/profit_table/
+// statement 30/min, everything else (balance, contracts_for, ticks_history, …) 220/min. Nexus keeps
+// well below the trade budget so payout quotes and a second device never push it over the server limit.
+export const TRADE_BUDGET_PER_MIN = 60;
 export const OTHER_BUDGET_PER_MIN = 180;
 
 export const DEFAULT_SETTINGS = {
@@ -88,7 +91,6 @@ export const DEFAULT_SETTINGS = {
   // Daily guard-rails (v2.10) — across all sessions of the day, on this device
   dailyLossLimit: 10,      // stop starting sessions once today's net loss reaches this ($); 0 = off
   maxSessionsPerDay: 6,    // sessions you can start per day; 0 = no limit
-  cooldownAfterStopMin: 30, // after a stop-loss / loss-streak stop, wait this many minutes before a new session
   // Adapt to balance: stake and the session's target / stop-loss follow the live balance (set when a session starts).
   smartStake: false,
   smartStakePct: 1,        // stake = this % of the balance (never below the minimum stake)

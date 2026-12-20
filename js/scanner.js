@@ -308,7 +308,8 @@ export class Scanner extends Emitter {
   async _quoteNext() {
     if (this._quoting || this.stakeProbe.running) return;
     const sock = this.quoteSocket();
-    if (!sock?.isOpen || sock.limiter.used('trade') > 150) return;
+    // Leave most of the trade budget for real orders: Deriv allows only 80 trade calls/min.
+    if (!sock?.isOpen || sock.limiter.used('trade') > 30) return;
     const now = Date.now();
     let target = null;
     const firstSym = this.market.symbols[0]?.symbol;
@@ -405,6 +406,8 @@ export class Scanner extends Emitter {
     this.emit('update', {});
     log.info('scanner', `Stake probe started on ${symbol}: ${reps.length} setups × ${STAKE_PROBE.length} stakes`);
     for (const spec of reps) {
+      // Never let the probe eat the budget real orders need (Deriv: 80 trade calls/min).
+      if (sock.limiter.used('trade') > 40) { log.info('scanner', 'Stake probe paused — saving the trade budget for orders'); break; }
       const row = { key: spec.key, label: spec.label, family: FAMILY_LABEL[spec.family], p0: spec.p0, stakes: {} };
       for (const st of STAKE_PROBE) {
         try {
