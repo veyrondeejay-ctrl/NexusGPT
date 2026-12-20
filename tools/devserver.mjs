@@ -16,6 +16,20 @@ try {
 const PORT = Number(process.env.PORT || 3000);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.mp3': 'audio/mpeg', '.woff': 'font/woff', '.bin': 'application/octet-stream' };
 
+export function isClientDisconnect(error) {
+  return !!error && (error.code === 'ECONNRESET' || error.code === 'ERR_STREAM_PREMATURE_CLOSE' || error.code === 'HPE_INVALID_EOF_STATE' || error.code === 'ABORT_ERR' || error.name === 'AbortError');
+}
+
+export function installProcessGuards(proc = process) {
+  const onUnhandled = (reason) => {
+    if (isClientDisconnect(reason)) { console.warn('[nexus] client disconnected during request; continuing'); return; }
+    console.error('[nexus] unhandled rejection', reason);
+    throw reason; // preserve fail-fast behavior for unexpected errors
+  };
+  proc.on('unhandledRejection', onUnhandled);
+  return () => proc.off('unhandledRejection', onUnhandled);
+}
+
 function vercelRes(res) {
   res.status = (c) => { res.statusCode = c; return res; };
   res.json = (o) => { if (!res.getHeader('Content-Type')) res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(o)); return res; };
@@ -23,7 +37,8 @@ function vercelRes(res) {
 }
 
 export function createServer() {
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
+    try {
     const url = new URL(req.url, `http://${req.headers.host}`);
     if (url.pathname.startsWith('/api/')) {
       const file = path.join(root, 'server', url.pathname.replace(/^\/api\//, '') + '.js');
@@ -37,7 +52,11 @@ export function createServer() {
         const { gate } = await import(pathToFileURL(path.join(root, 'server/_lib/account.js')).href);
         const vr = vercelRes(res);
         if (await gate(url.pathname.replace(/^\/api\//, '').replace(/\/$/, ''), req, vr)) await mod.default(req, vr);
-      } catch (e) { res.statusCode = 500; res.end(JSON.stringify({ error: e.message })); }
+      } catch (e) {
+        if (isClientDisconnect(e) || req.aborted || res.destroyed) { if (!res.destroyed) res.destroy(); return; }
+        if (!res.headersSent) { res.statusCode = 500; res.end(JSON.stringify({ error: e.message })); }
+        else res.destroy(e);
+      }
       return;
     }
     let p = decodeURIComponent(url.pathname);
@@ -47,10 +66,25 @@ export function createServer() {
       res.statusCode = 404; return res.end('Not found');
     }
     res.setHeader('Content-Type', TYPES[path.extname(file)] || 'application/octet-stream');
-    fs.createReadStream(file).pipe(res);
+    const stream = fs.createReadStream(file);
+    stream.on('error', (e) => { if (isClientDisconnect(e) || res.destroyed) return; if (!res.headersSent) { res.statusCode = 500; res.end('Internal server error'); } else res.destroy(e); });
+    stream.pipe(res);
+    } catch (e) {
+      if (isClientDisconnect(e) || req.aborted || res.destroyed) { if (!res.destroyed) res.destroy(); return; }
+      console.error('[nexus] request failed', e);
+      if (!res.headersSent) { res.statusCode = 500; res.end(JSON.stringify({ error: 'Internal server error' })); }
+      else res.destroy(e);
+    }
   });
+  server.on('clientError', (error, socket) => {
+    if (!isClientDisconnect(error)) console.warn('[nexus] HTTP client error:', error.message);
+    if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+    else socket.destroy();
+  });
+  return server;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  createServer().listen(PORT, () => console.log(`Nexus dev server on http://localhost:${PORT}`));
+  installProcessGuards();
+  createServer().listen(PORT, '0.0.0.0', () => console.log(`Nexus dev server on http://0.0.0.0:${PORT}`));
 }

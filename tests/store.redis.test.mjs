@@ -65,6 +65,14 @@ await t('local SQLite store persists values and lists prefixed keys', async () =
     assert.deepEqual(await s.get('lease-a'), { owner: 'A', expiresAt: 123 });
     assert.deepEqual(await s.list('lease-'), ['lease-a']);
     assert.deepEqual(await (await sqliteStore(path.join(dir, 'state.sqlite'))).get('trade-a'), [{ id: 't1' }]);
+    const contenders = await Promise.all([
+      s.claimLease('lease-race', 'tab-A', 1000, 41000),
+      s.claimLease('lease-race', 'tab-B', 1000, 41000),
+    ]);
+    assert.equal(contenders.filter((x) => x.controller).length, 1, 'concurrent tabs must never both claim');
+    assert.equal((await s.claimLease('lease-race', 'other', 1001, 41001)).controller, false);
+    const winner = contenders[0].controller ? 'tab-A' : 'tab-B';
+    assert.equal((await s.claimLease('lease-race', winner, 1002, 41002)).controller, true, 'same owner renews');
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
 await t('admin PIN login survives a fresh server instance (the Vercel logout bug)', async () => {

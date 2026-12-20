@@ -8,7 +8,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const mem = new Map();
-const memoryStore = { persistent: false, async get(k) { return mem.has(k) ? JSON.parse(mem.get(k)) : null; }, async set(k, v) { mem.set(k, JSON.stringify(v)); }, async list(prefix = '') { return [...mem.keys()].filter((k) => k.startsWith(prefix)); } };
+const memoryStore = {
+  persistent: false,
+  async get(k) { return mem.has(k) ? JSON.parse(mem.get(k)) : null; },
+  async set(k, v) { if (v === null) mem.delete(k); else mem.set(k, JSON.stringify(v)); },
+  async list(prefix = '') { return [...mem.keys()].filter((k) => k.startsWith(prefix)); },
+  async claimLease(k, owner, now, expiresAt, release = false) {
+    const cur = mem.has(k) ? JSON.parse(mem.get(k)) : null;
+    if (release) { if (cur?.owner === owner) mem.delete(k); return { controller: false }; }
+    if (!cur || cur.expiresAt <= now || cur.owner === owner) { mem.set(k, JSON.stringify({ owner, expiresAt })); return { controller: true, expiresAt }; }
+    return { controller: false, expiresAt: cur.expiresAt };
+  },
+};
 let localSqlite = null;
 export async function sqliteStore(file = env('NEXUS_SQLITE_PATH')) {
   if (localSqlite && localSqlite.file === file) return localSqlite.store;
@@ -28,6 +39,22 @@ export async function sqliteStore(file = env('NEXUS_SQLITE_PATH')) {
     async get(k) { const row = getStmt.get(String(k)); if (!row) return null; try { return JSON.parse(row.value); } catch { return null; } },
     async set(k, v) { if (v === null) delStmt.run(String(k)); else putStmt.run(String(k), JSON.stringify(v), Date.now()); },
     async list(prefix = '') { return listStmt.all(String(prefix).length, String(prefix)).map((x) => x.key); },
+    async claimLease(k, owner, now, expiresAt, release = false) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const row = getStmt.get(String(k));
+        const cur = row ? JSON.parse(row.value) : null;
+        if (release) {
+          if (cur?.owner === owner) delStmt.run(String(k));
+          db.exec('COMMIT'); return { controller: false };
+        }
+        if (!cur || Number(cur.expiresAt) <= now || cur.owner === owner) {
+          putStmt.run(String(k), JSON.stringify({ owner, expiresAt }), Date.now());
+          db.exec('COMMIT'); return { controller: true, expiresAt };
+        }
+        db.exec('COMMIT'); return { controller: false, expiresAt: cur.expiresAt };
+      } catch (error) { try { db.exec('ROLLBACK'); } catch { /* transaction already ended */ } throw error; }
+    },
   };
   localSqlite = { file: abs, store };
   return store;
@@ -54,6 +81,10 @@ export function redisStore({ url, token }) {
     persistent: true,
     async get(k) { const v = await cmd('GET', KEY_PREFIX + k); if (v == null) return null; try { return JSON.parse(v); } catch { return null; } },
     async set(k, v) { if (v === null) await cmd('DEL', KEY_PREFIX + k); else await cmd('SET', KEY_PREFIX + k, JSON.stringify(v)); },
+    async claimLease(k, owner, now, expiresAt, release = false) {
+      const script = `local raw=redis.call('GET',KEYS[1]); local cur=nil; if raw then cur=cjson.decode(raw) end; if ARGV[4]=='1' then if cur and cur.owner==ARGV[1] then redis.call('DEL',KEYS[1]) end; return cjson.encode({controller=false}) end; local n=tonumber(ARGV[2]); if (not cur) or tonumber(cur.expiresAt or 0)<=n or cur.owner==ARGV[1] then local v={owner=ARGV[1],expiresAt=tonumber(ARGV[3])}; redis.call('SET',KEYS[1],cjson.encode(v)); return cjson.encode({controller=true,expiresAt=tonumber(ARGV[3])}) end; return cjson.encode({controller=false,expiresAt=cur.expiresAt})`;
+      return JSON.parse(await cmd('EVAL', script, 1, KEY_PREFIX + k, owner, now, expiresAt, release ? 1 : 0));
+    },
     async list(prefix = '') {
       const out = []; let cursor = '0';
       do {

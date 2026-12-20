@@ -27,12 +27,16 @@ export async function syncLease(req, res) {
     const b = readBody(req) || {};
     const key = await scopeKey(req, b), owner = str(b.owner, 80);
     if (!key || !owner) return res.status(400).json({ error: 'Bad sync request' });
-    const store = await prefsStore(), k = `lease-${key}`, now = Date.now();
+    const store = await prefsStore(), k = `lease-${key}`, now = Date.now(), expiresAt = now + LEASE_MS;
+    if (typeof store.claimLease === 'function') {
+      const result = await store.claimLease(k, owner, now, expiresAt, !!b.release);
+      return res.status(200).json({ ok: true, ...result });
+    }
+    // Compatibility for stores without conditional writes; use SQLite/Redis for multi-instance control.
     const cur = await store.get(k);
     const free = !cur || cur.expiresAt <= now || cur.owner === owner;
     if (b.release) { if (cur && cur.owner === owner) await store.set(k, null); return res.status(200).json({ ok: true, controller: false }); }
     if (!free) return res.status(200).json({ ok: true, controller: false, expiresAt: cur.expiresAt });
-    const expiresAt = now + LEASE_MS;
     await store.set(k, { owner, expiresAt });
     res.status(200).json({ ok: true, controller: true, expiresAt });
   } catch (err) { sendError(res, err); }

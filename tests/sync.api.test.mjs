@@ -13,6 +13,11 @@ await t('first tab gets the lease, a second one does not, same tab renews', asyn
   assert.equal((await call('POST', 'lease', { ...scope, owner: 'B' })).json.controller, false);
   assert.equal((await call('POST', 'lease', { ...scope, owner: 'A' })).json.controller, true);
 });
+await t('simultaneous tab claims resolve to exactly one controller', async () => {
+  const raceScope = { ...scope, account: 'RACE1' };
+  const results = await Promise.all(['tab-A', 'tab-B', 'tab-C'].map((owner) => call('POST', 'lease', { ...raceScope, owner })));
+  assert.equal(results.filter((r) => r.json.controller).length, 1);
+});
 await t('releasing hands the lease over; another account is independent', async () => {
   await call('POST', 'lease', { ...scope, owner: 'A', release: true });
   assert.equal((await call('POST', 'lease', { ...scope, owner: 'B' })).json.controller, true);

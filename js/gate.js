@@ -144,7 +144,10 @@ function watchForLock() {
     const u = String(args[0]?.url || args[0]);
     if (r.ok && /\/api\/(auth\/(pat|token)|capital\/login|crypto\/link)\b/.test(u)) dispatchEvent(new Event('nexus:saved')); // new login → save it to the account
     if (r.status === 401 && !asking && /\/api\//.test(String(args[0]?.url || args[0]))) {
-      const j = await r.clone().json().catch(() => ({}));
+      // clone() itself can throw if a fetch wrapper has already disturbed the body.
+      // This best-effort lock check must not interfere with the original response.
+      let j = {};
+      try { j = await r.clone().json(); } catch { /* unreadable or already-consumed response */ }
       if (j.code === 'NexusLocked') { asking = true; show({ reason: 'expired' }).then(() => location.reload()); }
     }
     return r;
