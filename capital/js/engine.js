@@ -101,15 +101,21 @@ export class CapEngine extends Emitter {
     }
     if (batch) for (const m of batch.markets || []) put(m);
     // One unknown epic (or a hiccup) can sink the whole batch: fall back to one market at a time.
+    const unchecked = [];
     if (!found.size) {
       for (const e of epics) {
         try { const d = await this.api.get(`/api/v1/markets/${encodeURIComponent(e)}`, 3); put({ ...(d.snapshot || {}), epic: d.instrument?.epic || e, instrumentName: d.instrument?.name, instrumentType: d.instrument?.type, marketStatus: d.snapshot?.marketStatus }); }
-        catch { /* not on this account */ }
+        catch (err) {
+          // A dropped connection is not the same as "this account can't trade it" — say which it was.
+          if (err.status === 404) continue; // genuinely not on this account
+          unchecked.push(`${e} (${err.message})`);
+        }
       }
     }
-    if (!found.size) throw new Error('no markets returned');
+    if (!found.size) throw new Error(unchecked.length ? `markets unreachable: ${unchecked.join(', ')}` : 'no markets returned');
     const missing = epics.filter((e) => !found.has(e));
     if (missing.length) log.warn('capital', `Not available on this account: ${missing.join(', ')}`);
+    if (unchecked.length) log.warn('capital', `Couldn't check (connection): ${unchecked.join(', ')}`);
     log.info('capital', `${found.size} markets in the watchlist`);
   }
   _quote(m) {

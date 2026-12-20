@@ -47,7 +47,7 @@ Nexus Crypto shows "region block" (code `RegionBlocked`) rather than failing sil
    CFDs: `/capital/?sim=1` or connect a Capital.com **demo** API key. (Deriv OAuth needs the Netlify URL; the token works locally.)
 4. `npm run backtest` — replays the strategies on fair random ticks and compares the old and new strategy gate.
 
-## v1.32.0 — Binary v2.10.0 · CFDs v2.5.0: stop the leaks
+## v1.32.0 — Binary v2.10.0 · CFDs v2.6.0: stop the leaks
 - Binary: strategy signals must PROVE their own shadow record (95%, corrected for every strategy setup tested) before
   using real stake. Before, they traded unless already losing. Backtest on fair ticks (3 × 4 markets × 30,000 ticks):
   old gate placed 1,760–1,984 trades at −3.4% to −7.3% per $1 (−$24 to −$47 at $0.35); new gate placed none.

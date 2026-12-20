@@ -1,6 +1,8 @@
 {
-  "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "node tools/vercel-build.mjs",
-  "installCommand": "npm install --include=dev",
-  "framework": null
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://74-50-81-213.sslip.io/api/:path*"
+    }
+  ]
 }

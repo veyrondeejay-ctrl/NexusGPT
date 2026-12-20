@@ -118,21 +118,16 @@ export function trailFloor(settings, rs) {
 // ---------- Daily guard-rails (v2.10): limits that span every session of the day (local calendar day).
 export const DAILY_LABEL = {
   daily_loss: 'Daily loss limit reached — Nexus rests until tomorrow',
-  daily_sessions: 'Daily session limit reached — Nexus rests until tomorrow',
-  cooldown: 'Cooling down after a stop',
 };
 export function dayKey(now = Date.now()) { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 export function freshDay(rec, now = Date.now()) {
   const k = dayKey(now);
-  return rec && rec.day === k ? rec : { day: k, net: 0, sessions: 0, lastStopAt: rec?.lastStopAt || 0, lastStop: rec?.lastStop || null };
+  return rec && rec.day === k ? rec : { day: k, net: 0 };
 }
-// May a new session start now? Returns { ok, reason, waitMin }.
+// May a new session start now? Returns { ok, reason }.
 export function dailyCheck(settings, rec, now = Date.now()) {
   const r = freshDay(rec, now);
   if (settings.dailyLossLimit > 0 && -r.net >= settings.dailyLossLimit - 1e-9) return { ok: false, reason: 'daily_loss', net: r.net };
-  if (settings.maxSessionsPerDay > 0 && r.sessions >= settings.maxSessionsPerDay) return { ok: false, reason: 'daily_sessions', sessions: r.sessions };
-  const cd = (settings.cooldownAfterStopMin || 0) * 60e3;
-  if (cd && r.lastStopAt && now - r.lastStopAt < cd && ['stop_loss', 'loss_streak', 'daily_loss'].includes(r.lastStop)) return { ok: false, reason: 'cooldown', waitMin: Math.ceil((cd - (now - r.lastStopAt)) / 60e3) };
   return { ok: true };
 }
 // Stop-loss room for today: the session may not lose more than what is left of the daily limit.
@@ -141,5 +136,3 @@ export function dailyRoom(settings, rec, now = Date.now()) {
   return round2(Math.max(0, settings.dailyLossLimit + freshDay(rec, now).net));
 }
 export function dailyAdd(rec, profit, now = Date.now()) { const r = freshDay(rec, now); return { ...r, net: round2(r.net + profit) }; }
-export function dailySession(rec, now = Date.now()) { const r = freshDay(rec, now); return { ...r, sessions: r.sessions + 1 }; }
-export function dailyStopped(rec, reason, now = Date.now()) { const r = freshDay(rec, now); return { ...r, lastStopAt: now, lastStop: reason }; }

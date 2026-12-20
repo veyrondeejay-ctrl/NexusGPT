@@ -2,6 +2,7 @@ import { symIcon, typeIcon } from './bicons.js';
 import { pickEngine, turboStatus, groqPace } from './turbo.js';
 import { icon } from './icons.js';
 import { isAdmin } from './role.js';
+import { LatencyGauge } from './latency-gauge.js';
 import { lessons } from './lessons.js';
 // Page views. Each page: mount(el, ctx) once, update(ctx, paint) on every refresh.
 import { esc, money, pct, num, timeHMS, maskId } from './util.js';
@@ -48,8 +49,8 @@ const BLOCK = { ai_rejected: 'The AI reviewed it and said no', accu_open: 'Accum
 // ---------------------------------------------------------------- dashboard (pit wall)
 const dashboard = {
   nav: 'Dashboard', eyebrow: 'Pit wall', title: 'Race Control', sub: 'Live account, engine and AI telemetry',
-  mount(el) {
-    el.innerHTML = `<div id="d-strip"></div>
+  mount(el, c) {
+    el.innerHTML = `${isAdmin() ? '<div id="d-latency"></div>' : ''}<div id="d-strip"></div>
       <div class="pw-hero" id="d-cards"></div>
       <div class="pw-deck">
         <div class="pw-main">
@@ -63,6 +64,7 @@ const dashboard = {
           <div class="card pw-ai" id="d-ai"></div>
         </aside>
       </div>`;
+    if (isAdmin()) { this.latencyGauge = new LatencyGauge({ getSample: () => ({ rtt: c.conn.socket?.latency ?? c.conn.socket?.latencyMs ?? null, event: c.conn.state === 'reconnecting' ? true : false }), label: 'Browser' }); this.latencyGauge.start(el.querySelector('#d-latency')); }
     el.addEventListener('click', (e) => onLinkClick(e, window.nexus));
     el.addEventListener('click', async (e) => {
       if (!e.target.closest('[data-do="today-reset"]')) return;
@@ -71,6 +73,7 @@ const dashboard = {
       todayReset.set(c.conn.type || 'demo'); c.toast('Today\'s P/L reset'); c.dirty();
     });
   },
+  unmount() { this.latencyGauge?.stop(); this.latencyGauge = null; },
   update(c, paint) {
     paint('d-strip', telemetryStrip(c));
     paint('d-today', todayCard(c));
@@ -540,8 +543,6 @@ function renderAutomation(el, c) {
         <p class="cap" style="margin:0 0 10px">Each session has its own target and stop. These limits add up every session of the day (Demo and Real counted separately), so a bad day can't turn into a wiped account. Today: <b class="mono" id="g-today"></b></p>
         <div class="grid g3">
           ${numField(s, 'dailyLossLimit', 'Daily loss limit ($)', '0 = off · caps each session\'s stop-loss too')}
-          ${numField(s, 'maxSessionsPerDay', 'Sessions per day', '0 = no limit', '1')}
-          ${numField(s, 'cooldownAfterStopMin', 'Rest after a stop (min)', 'After a stop-loss or losing streak', '1')}
         </div>
         ${toggle(s, 'strategyProof', 'Strategies must prove themselves first', 'On (recommended): a strategy signal uses real stake only after its own shadow record is proven, like every other setup.')}
       </div>
