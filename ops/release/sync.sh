@@ -9,19 +9,18 @@ branch=arena/623ca354-nexusgpt
 test "$(git branch --show-current)" = "$branch"
 test -z "$(git status --porcelain)"
 url=https://github.com/veyrondeejay-ctrl/NexusGPT.git
-git fetch "$url" "$branch"
-if git diff --quiet FETCH_HEAD HEAD; then
- rev=$(git rev-parse FETCH_HEAD)
-else
- if git merge-base --is-ancestor FETCH_HEAD HEAD; then
-  rev=$(git rev-parse HEAD)
- elif test "$(git rev-parse FETCH_HEAD)" = "f190d145dbf77767a1b6572aa3c44796bc76b564"; then
-  rev=$(git -c user.name=Codex -c user.email=codex@localhost commit-tree HEAD^{tree} -p FETCH_HEAD -m 'Integrate VPS dashboard and trading recovery with lease updates')
- else
-  echo 'GitHub changed. No overwrite.'; exit 1
- fi
- git push "$url" "$rev:refs/heads/$branch"
+# Keep the release reference outside the synced OneDrive checkout.
+mirror="$out/release.git"
+git init --bare -q "$mirror"
+git --git-dir="$mirror" fetch --no-tags "$url" "refs/heads/$branch:refs/heads/release"
+rev=$(git --git-dir="$mirror" rev-parse --verify 'refs/heads/release^{commit}')
+remote_tree=$(git --git-dir="$mirror" rev-parse --verify "$rev^{tree}")
+local_tree=$(git rev-parse --verify 'HEAD^{tree}')
+if [[ "$remote_tree" != "$local_tree" ]]; then
+ echo "GitHub $rev differs from the local release. No deployment or overwrite."
+ exit 1
 fi
+echo "Verified GitHub release $rev"
 git diff --binary c7f9c44 HEAD -- js capital ops/runtime vps server > "$out/initial.patch"
 cp ops/release/update-vps.sh "$out/update"
 cat > "$out/install" <<'REMOTE'
@@ -57,7 +56,7 @@ systemctl is-active nexus-update.timer
 pm2 save >/dev/null
 systemctl is-enabled pm2-root
 REMOTE
-COPYFILE_DISABLE=1 tar -C "$out" -czf - update install initial.patch | ssh -o StrictHostKeyChecking=yes -o ServerAliveInterval=20 root@74.50.81.213 "set -e; umask 077; mkdir -p /root/nexus-updates; cd /root/nexus-updates; tar -xzf -; bash install $rev"
+COPYFILE_DISABLE=1 tar --no-xattrs -C "$out" -czf - update install initial.patch | ssh -o StrictHostKeyChecking=yes -o ServerAliveInterval=20 root@74.50.81.213 "set -e; umask 077; mkdir -p /root/nexus-updates; cd /root/nexus-updates; tar -xzf -; bash install $rev"
 origin=https://74-50-81-213.sslip.io
 instance(){ curl -sS --max-time 12 -D - -o /dev/null "$1/api/vps" | tr -d '\r' | awk 'tolower($1)=="x-nexus-instance:"{print $2}'; }
 id=$(instance "$origin")
