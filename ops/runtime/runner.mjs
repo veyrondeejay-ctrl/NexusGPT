@@ -96,6 +96,7 @@ if(binary){
  e.on('stopped',({reason})=>{persist();if(reason!=='manual')stop('Risk stop: '+reason)});
  ledger.on('change',persist);
  market.on('tick',()=>{lastTick=Date.now()});
+ conn.on('connected',()=>{void conn.socket?.ping()});
  await scanner.load();await ledger.load();
  if(!await conn.restore())throw Error('Account list unavailable');
  conn.accounts=conn.accounts.filter(a=>a.account_type===d.environment&&String(a.account_id)===d.account);
@@ -110,6 +111,15 @@ if(binary){
  if(!await e.restore())throw Error('Capital offline');
  if(e.env!==d.environment||String(e.account?.accountId)!==d.account)stop('Account mismatch');
  verified=true;
+}
+function feedProgress(feed){
+ const s=feed.socket;
+ if(!s?.isOpen)return 'Market socket '+(s?.state||feed.state);
+ const pending=[...s.pending.values()];
+ if(pending.some(r=>r.type==='active_symbols'))return 'Waiting for Deriv market list';
+ const total=feed.symbols.length;
+ const count=feed.symbols.filter(({symbol})=>feed.buffers.has(symbol)).length;
+ return 'Market feed '+feed.state+' · '+count+'/'+total+' histories loaded · '+pending.length+' pending';
 }
 function beat(){
  const connected=binary?Boolean(conn.connected&&market.state==='live'&&e.reconciled):e.signedIn;
@@ -131,7 +141,7 @@ function beat(){
   info.connection={account:conn.state,market:market.state,reconciled:e.reconciled,feedAgeMs:lastTick?Date.now()-lastTick:null,lease:held()};
   info.reason=state==='Running'?e.waitReason()?.text:
    state!=='Reconnecting'?state:!conn.connected?'Deriv account '+conn.state:
-   market.state!=='live'?'Market feed '+market.state:'Checking open contracts';
+   market.state!=='live'?feedProgress(market):'Checking open contracts';
  }
  info.analysis=analysis();
  post({state,connected,ready,info});
