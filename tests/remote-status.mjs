@@ -37,3 +37,14 @@ await poll();
 assert.equal(v.active,false);
 assert.equal(v.sample,null);
 assert.equal(v.metrics,null);
+import {lastResults} from '../js/vps-bridge.js';
+const t={account_id:'A',account_type:'demo',session_id:'new',placed_at:'2026-12-21',profit:-1,status:'lost'};
+const engine={remote:v,conn:{connected:true,account:{account_id:'A'},type:'demo'},ledger:{trades:[
+ t,{...t,profit:0.63},{...t,status:'open'},{...t,account_id:'B'},{...t,account_type:'real'},
+ {...t,session_id:'old',placed_at:'2026-12-20'}]}};
+assert.equal(lastResults(engine).sessionPL,-0.37);
+assert.equal(lastResults(engine).placed,3);
+assert.equal(lastResults(engine).wins,1);
+assert.equal(lastResults(engine).losses,1);
+engine.running=true;
+assert.equal(lastResults(engine),null);

@@ -1,3 +1,4 @@
+import {lastResults} from './vps-bridge.js';
 import { symIcon, typeIcon } from './bicons.js';
 import { pickEngine, turboStatus, groqPace } from './turbo.js';
 import { icon } from './icons.js';
@@ -39,7 +40,7 @@ export const originBadge = (o) => { const [k, l, tip] = ORIGIN[o] || ORIGIN.nexu
 const hb = (c, v, o) => (c.settings.get().hideBalances ? '••••' : money(v, o));
 const plCls = (v) => (v > 0 ? 'up' : v < 0 ? 'down' : '');
 function displaySession(engine) {
-  if (!engine.remote?.active) return engine.rs;
+  if (!engine.remote?.active) return engine.rs || lastResults(engine);
   const m = engine.remote.metrics;
   return {sessionPL:m?.pl, ...m?.counts};
 }
@@ -93,7 +94,7 @@ const dashboard = {
         <div class="pw-s">${c.conn.connected ? 'Live from Deriv' : 'Connect Deriv to see your balance'}</div>
       </div>
       <div class="pw-tile pw-pl ${sessCls(pl)}">
-        <div class="pw-k">${icon('flag')}Session P/L<span class="pw-state ${rs?.stopped ? 'stop' : (c.engine.running||c.engine.remoteRunning) ? 'live' : ''}">${rs?.stopped ? 'Stopped' : (c.engine.running||c.engine.remoteRunning) ? 'Live' : 'Idle'}</span></div>
+        <div class="pw-k">${icon('flag')}Session P/L<span class="pw-state ${rs?.stopped ? 'stop' : (c.engine.running||c.engine.remoteRunning) ? 'live' : ''}">${rs?.rows ? 'Last session' : rs?.stopped ? 'Stopped' : (c.engine.running||c.engine.remoteRunning) ? 'Live' : 'Idle'}</span></div>
         <div class="pw-v">${c.engine.remote?.active && !Number.isFinite(rs?.sessionPL) ? '—' : money(pl, { sign: true })}</div>
         <div class="pw-gauges">
           <div><div class="pw-gl"><span>Target</span><b>+${money(s.takeProfit).slice(1)}</b></div>${seg(tgt, 'up')}</div>
@@ -105,7 +106,7 @@ const dashboard = {
         <div class="pw-v">${sum.ready}<small> + ${sum.probation} probation</small></div>
         <div class="pw-s">${sum.proven}/${sum.provable} setups proven${sum.closest ? ` · closest: ${esc(sum.closest.label)} (${pct(sum.closest.lb)} vs ${pct(sum.closest.breakeven)} needed)` : ''}</div>
       </div>`);
-    const st = c.engine.remote?.active
+    const st = c.engine.remote?.active || rs?.rows
       ? {wins:rs.wins, losses:rs.losses, count:rs.wins+rs.losses, winRate:rs.wins/(rs.wins+rs.losses)}
       : summarize(rs ? c.ledger.forSession(c.engine.session.id) : []);
     paint('d-stats', `
@@ -213,6 +214,16 @@ function aiPanel(c) {
   const MODES = [['engine', 'Engine only', 'Nexus trades alone — no AI calls'], ['review', 'Reviewer', 'The AI checks each Nexus trade first'], ['turbo', 'Turbo', 'Nexus trades, and the AIs add picks from qualified setups']];
   const head = `<div class="pw-head"><div><div class="lbl">${icon('zap')}Mode</div><h3>${mode === 'engine' ? 'Nexus trades alone' : brainTxt}</h3></div></div>
     <div class="pw-modes" role="radiogroup" aria-label="Trading mode">${MODES.map(([k, l, tip]) => `<button type="button" role="radio" aria-checked="${mode === k}" class="${mode === k ? 'on' : ''}" data-act="mode" data-mode="${k}" title="${tip}"${k !== 'engine' && !cfg.configured ? ' disabled' : ''}>${l}</button>`).join('')}</div>`;
+  const previous=lastResults(E);
+  if(previous && previous.rows.some(t=>t.ai_brain)){
+    const drivers=['jev','groq','gemini'].map(key=>{
+      const picks=previous.rows.filter(t=>String(t.origin).split('+').includes(key));
+      const last=picks.reduce((a,b)=>!a||a.placed_at<b.placed_at?b:a,null);
+      return `<div class="pw-driver idle"><div class="pw-dh"><b>${key==='jev'?'Jev':key==='groq'?'Groq':'Gemini AI'}</b></div>
+        <div class="pw-ds">${picks.length} linked trades</div><div class="pw-dr">${last?esc(last.symbol+' · '+last.label+' · '+last.status):'No attributed trade'}</div></div>`;
+    });
+    return head+'<div class="pw-mode">Last session · Automation off</div><div class="pw-drivers">'+drivers.join('')+'</div>'+learnLine;
+  }
   if (E.remote?.active && aiOn) {
     const lanes = E.remote.metrics?.ai;
     if (!lanes?.length) return head + '<p class="cap">Server · Waiting for AI activity data</p>' + learnLine;

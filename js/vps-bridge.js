@@ -65,3 +65,23 @@ export function bridge(platform,selection,changed){
  get sample(){return current()?{label:'Server',rtt:['Running','Paused'].includes(state())?job.info?.ping:null,event:state()==='Reconnecting'}:null},
  enabled,command,get active(){return current()},get running(){return state()==='Running'&&job.mode==='start'},get state(){return state()}};
 }
+
+// The controller discards its live snapshot at Stop. Keep settled results visible
+// on a new device without restoring any automation or combining accounts.
+export function lastResults(engine) {
+ if (!engine.remote?.enabled || engine.remote.active || engine.running || engine.rs) return null;
+ const id=engine.conn?.account?.account_id;
+ if(!id || !engine.conn.connected)return null;
+ let latest=null;
+ const records=engine.ledger.trades.filter(t=>{
+  if(!t.session_id || t.account_type!==engine.conn.type || String(t.account_id)!==String(id))return false;
+  if(!latest || t.placed_at>latest.placed_at)latest=t;
+  return true;
+ });
+ if(!latest)return null;
+ const rows=records.filter(t=>t.session_id===latest.session_id);
+ const closed=rows.filter(t=>t.status!=='open'&&Number.isFinite(t.profit));
+ return {placed:rows.length,wins:closed.filter(t=>t.profit>0).length,
+  losses:closed.filter(t=>t.profit<0).length,sessionPL:closed.reduce((n,t)=>n+t.profit,0),
+  rows,stopped:'Last session'};
+}

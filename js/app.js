@@ -1,4 +1,4 @@
-import {bridge} from './vps-bridge.js';
+import {bridge,lastResults} from './vps-bridge.js';
 // Nexus app: wires the modules together and drives the interface.
 import { symIcon, typeIcon } from './bicons.js';
 import { VERSION, APP_ID, EXTERNAL_LINKS } from './config.js';
@@ -120,13 +120,13 @@ function header() {
   const s = settings.get();
   const sum = scanner.summary();
   $('#h-scan').textContent = Number.isFinite(sum.avgQuality) ? `${Math.round(sum.avgQuality)}` : '—';
-  const rs = engine.rs;
+  const rs = engine.rs || lastResults(engine);
   const m=vps.metrics;
   const pl = vps.active ? m?.pl : rs ? rs.sessionPL : 0;
   const plEl = $('#h-pl');
   plEl.textContent = Number.isFinite(pl)?money(pl, { sign: true }):'—';
   plEl.className = `v ${pl < 0 ? 'down' : 'up'}`;
-  $('#h-pl-sub').textContent = vps.active ? 'Server · '+(m?.counts ? m.counts.placed+' trades' : vps.state) : rs ? `${engine.session.accountType} · ${rs.placed} trades` : 'no session';
+  $('#h-pl-sub').textContent = vps.active ? 'Server · '+(m?.counts ? m.counts.placed+(m.counts.placed===1?' trade':' trades') : vps.state) : rs?.rows ? 'Last session · '+rs.placed+' trades' : rs ? `${engine.session.accountType} · ${rs.placed} trades` : 'no session';
   const linked = conn.connected;
   const chips = [
     `<span class="chip ${market.state === 'live' ? 'ok' : ''}"><span class="dot ${market.state === 'live' ? 'on' : market.state === 'error' ? 'off' : 'warn'}"></span>${icon('activity')}Market ${market.state === 'live' ? 'live' : esc(market.state)}</span>`,
