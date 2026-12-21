@@ -23,6 +23,13 @@ export async function syncReady(req, res) {
 
 export async function syncLease(req, res) {
   if (!guard(req, res, 'POST')) return;
+  const started = performance.now();
+  const respond = (body) => {
+    const ms = performance.now() - started;
+    res.setHeader?.('Server-Timing', `sync;dur=${ms.toFixed(1)}`);
+    if (ms >= 500) console.warn(`[nexus] slow sync lease: ${ms.toFixed(0)}ms`);
+    return res.status(200).json(body);
+  };
   try {
     const b = readBody(req) || {};
     const key = await scopeKey(req, b), owner = str(b.owner, 80);
@@ -30,16 +37,16 @@ export async function syncLease(req, res) {
     const store = await prefsStore(), k = `lease-${key}`, now = Date.now(), expiresAt = now + LEASE_MS;
     if (typeof store.claimLease === 'function') {
       const result = await store.claimLease(k, owner, now, expiresAt, !!b.release);
-      return res.status(200).json({ ok: true, ...result });
+      return respond({ ok: true, ...result });
     }
     // Compatibility for stores without conditional writes; use SQLite/Redis for multi-instance control.
     const cur = await store.get(k);
     const free = !cur || cur.expiresAt <= now || cur.owner === owner;
-    if (b.release) { if (cur && cur.owner === owner) await store.set(k, null); return res.status(200).json({ ok: true, controller: false }); }
-    if (!free) return res.status(200).json({ ok: true, controller: false, expiresAt: cur.expiresAt });
+    if (b.release) { if (cur && cur.owner === owner) await store.set(k, null); return respond({ ok: true, controller: false }); }
+    if (!free) return respond({ ok: true, controller: false, expiresAt: cur.expiresAt });
     await store.set(k, { owner, expiresAt });
-    res.status(200).json({ ok: true, controller: true, expiresAt });
-  } catch (err) { sendError(res, err); }
+    respond({ ok: true, controller: true, expiresAt });
+  } catch (err) { const ms = performance.now() - started; console.error(`[nexus] sync lease failed after ${ms.toFixed(0)}ms: ${err.message}`); sendError(res, err); }
 }
 
 export async function syncTrades(req, res) {

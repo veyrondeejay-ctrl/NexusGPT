@@ -172,6 +172,10 @@ function toast(msg, kind = '') {
   const el = document.createElement('div');
   el.className = `toast ${kind}`;
   el.innerHTML = '<i></i><span></span>'; el.lastChild.textContent = scrub(msg);
+  const close = document.createElement('button'); close.type = 'button'; close.textContent = '×';
+  close.setAttribute('aria-label', 'Dismiss notification');
+  close.style.cssText = 'margin-left:auto;border:0;background:transparent;color:inherit;font-size:18px;line-height:1;cursor:pointer';
+  close.onclick = () => el.remove(); el.appendChild(close);
   $('#toasts').appendChild(el);
   setTimeout(() => el.remove(), kind === 'warn' ? 7000 : 3500);
   while ($('#toasts').children.length > 4) $('#toasts').firstChild.remove();

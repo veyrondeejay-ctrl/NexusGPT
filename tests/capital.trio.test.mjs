@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { capitalConsensus, askCapital } from '../js/turbo.js';
+import { capitalConsensus, askCapital, askTurbo } from '../js/turbo.js';
 
 const candidates = [{ id: 'gold' }, { id: 'silver' }];
 const positions = [{ id: 'open-1' }];
@@ -19,6 +19,18 @@ test('Capital combined AI needs two independent close votes for a known position
   assert.deepEqual(agreed.closes.map(c => c.id), ['open-1']);
   assert.equal(capitalConsensus([vote('jev', null, [close, close])], candidates, positions).closes.length, 0);
   assert.equal(capitalConsensus([vote('jev', null, [{ id: 'unknown' }]), vote('gemini', null, [{ id: 'unknown' }])], candidates, positions).closes.length, 0);
+});
+
+test('AI provider failures fail closed without throwing or stalling the decision loop', async () => {
+  globalThis.window = { __turboApi: async () => { throw new Error('signal timed out'); } };
+  try {
+    const d = await askTurbo('deriv', [{ id: 'D1' }, { id: 'D2' }], {}, 'gemini');
+    assert.deepEqual(d.decisions.map(x => x.action), ['SKIP', 'SKIP']);
+    const g = await askTurbo('deriv', [{ id: 'D1' }], {}, 'groq');
+    assert.equal(g.decisions[0].action, 'SKIP');
+    const c = await askCapital('gemini', [{ id: 'C1' }], [], { slots: 1 });
+    assert.equal(c.take, null); assert.deepEqual(c.closes, []);
+  } finally { delete globalThis.window; }
 });
 
 test('Capital combined lane consults Jev, Groq and Gemini before taking a shot', async () => {

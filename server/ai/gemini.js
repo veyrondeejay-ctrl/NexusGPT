@@ -22,7 +22,7 @@ export default async function handler(req, res) {
     const prompt = `${instruction}\nReturn only JSON {"take": string|null, "conf": number 0-100, "why": string, "close": [{"id": string, "why": string}]}. Copy IDs exactly: ${JSON.stringify({ candidates, context }).slice(0, 26000)}`;
     const start = Date.now(), model = 'gemini-2.5-flash';
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: 'POST', signal: AbortSignal.timeout(18000),
+      method: 'POST', signal: AbortSignal.timeout(7000),
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey() },
       body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0.1, responseMimeType: 'application/json', maxOutputTokens: 1200, thinkingConfig: { thinkingBudget: 256 } } }),
     });

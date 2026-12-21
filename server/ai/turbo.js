@@ -56,7 +56,7 @@ function groqBody(model, messages, plain = false) {
   });
 }
 const callGroq = (model, messages, plain) => fetch('https://api.groq.com/openai/v1/chat/completions', {
-  method: 'POST', signal: AbortSignal.timeout(15000),
+  method: 'POST', signal: AbortSignal.timeout(7000),
   headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}`, 'Content-Type': 'application/json' },
   body: groqBody(model, messages, plain),
 });

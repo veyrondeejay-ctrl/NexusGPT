@@ -25,7 +25,7 @@ export function pickEngine(pref, cfg = {}) {
 
 async function askGemini(platform, candidates, context) {
   if (window.__turboApi) return window.__turboApi(platform, candidates, context);
-  const r = await fetch('/api/ai/gemini', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Nexus': '1' }, body: JSON.stringify({ platform, candidates, context }), signal: AbortSignal.timeout(22000) });
+  const r = await fetch('/api/ai/gemini', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Nexus': '1' }, body: JSON.stringify({ platform, candidates, context }), signal: AbortSignal.timeout(8000) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(j.error || `Gemini failed (${r.status})`), { code: j.code, status: r.status, retryAfterSec: j.retryAfterSec });
   return j;
@@ -57,7 +57,7 @@ async function askGroq(platform, candidates, context) {
   const cands = platform === 'deriv' ? candidates.slice(0, 6).map((c) => ({ id: c.id, mkt: c.market, setup: c.setup, type: c.family, sig: c.signal, n: c.shadowN, win: p1(c.shadowWin), be: p1(c.breakeven), pay: c.paysPct, ev: c.evPct, ...(c.state === 'PROBATION' ? { prob: true } : {}), ...(c.jevVotePct != null ? { jev: c.jevVotePct } : {}) })) : candidates;
   const ctx = platform === 'deriv' ? { mode: context.mode, ...(context.free ? { free: true } : {}), recent: context.recentPicks, ...(context.jevPick ? { jevPick: context.jevPick } : {}), ...(context.lessons ? { lessons: context.lessons } : {}) } : context;
   if (window.__turboApi) { const r = await window.__turboApi(platform, platform === 'deriv' ? candidates.slice(0, 6) : candidates, context); groqPace.record(r.usage?.total_tokens); return r; }
-  const r = await fetch('/api/ai/turbo', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Nexus': '1' }, body: JSON.stringify({ platform, candidates: cands, context: ctx }), signal: AbortSignal.timeout(20000) });
+  const r = await fetch('/api/ai/turbo', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Nexus': '1' }, body: JSON.stringify({ platform, candidates: cands, context: ctx }), signal: AbortSignal.timeout(8000) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(j.error || `Turbo AI failed (${r.status})`), { code: j.code, status: r.status, retryAfterSec: j.retryAfterSec });
   groqPace.record(j.usage?.total_tokens);
@@ -72,8 +72,12 @@ export async function askBoth(candidates, context = {}, onStage = () => {}) {
   try { jev = await askJevDeriv(candidates, { ...context, mode: 'takeover' }, onStage); } catch (e) { jevErr = e; }
   if (!jev) {
     onStage('groq');
-    const g = await askGroq('deriv', candidates, context);
-    return { ...g, brain: 'groq', jevError: jevErr?.message || 'error', jevStatus: jevErr?.status, summary: `Groq alone (Jev unavailable: ${jevErr?.message || 'error'}) — ${g.summary || ''}` };
+    try {
+      const g = await askGroq('deriv', candidates, context);
+      return { ...g, brain: 'groq', jevError: jevErr?.message || 'error', jevStatus: jevErr?.status, summary: `Groq alone (Jev unavailable: ${jevErr?.message || 'error'}) — ${g.summary || ''}` };
+    } catch (e) {
+      return { ok: true, brain: 'groq', groqError: e.message, summary: `AI unavailable (${e.message}); no trade this round`, decisions: candidates.map(c => ({ id: c.id, action: 'SKIP', confidence: 0, reason: 'Groq unavailable' })) };
+    }
   }
   const vote = new Map(jev.decisions.map((d) => [d.id, d.confidence]));
   const jevPick = jev.decisions.find((d) => d.action === 'TAKE')?.id;
@@ -163,13 +167,20 @@ export async function askTurbo(platform, candidates, context, engine = 'groq', o
       summary: agreed ? `${agreed[1].count}/${available.length} AIs agreed on a trade` : `${available.length}/3 AIs answered; no two agreed`,
       decisions: candidates.map(c => ({ id: c.id, action: agreed?.[0] === c.id ? 'TAKE' : 'SKIP', confidence: agreed?.[0] === c.id ? Math.round(agreed[1].confidence / agreed[1].count) : 0, reason: agreed?.[0] === c.id ? 'At least two independent AI votes' : '' })) };
   }
-  if (engine === 'gemini') { onStage('gemini'); return { ...(await askGemini(platform, platform === 'deriv' ? candidates.slice(0, 6).map(c => ({ id: c.id, mkt: c.market, setup: c.setup, type: c.family, sig: c.signal, n: c.shadowN, win: c.shadowWin == null ? null : +(c.shadowWin * 100).toFixed(1), be: +(c.breakeven * 100).toFixed(1), pay: c.paysPct, ev: c.evPct })) : candidates, context)), brain: 'gemini' }; }
+  if (engine === 'gemini') {
+    onStage('gemini');
+    try { return { ...(await askGemini(platform, platform === 'deriv' ? candidates.slice(0, 6).map(c => ({ id: c.id, mkt: c.market, setup: c.setup, type: c.family, sig: c.signal, n: c.shadowN, win: c.shadowWin == null ? null : +(c.shadowWin * 100).toFixed(1), be: +(c.breakeven * 100).toFixed(1), pay: c.paysPct, ev: c.evPct })) : candidates, context)), brain: 'gemini' }; }
+    catch (e) { return { ok: true, brain: 'gemini', error: e.message, summary: `Gemini unavailable (${e.message}); no trade this round`, decisions: candidates.map(c => ({ id: c.id, action: 'SKIP', confidence: 0, reason: 'Gemini unavailable' })) }; }
+  }
   if (platform === 'deriv' && engine === 'both') return askBoth(candidates, context, onStage);
   if (platform === 'deriv' && engine === 'jev') return askJevDeriv(candidates, context, onStage);
   onStage('groq');
-  if (platform === 'deriv') return askGroq(platform, candidates, context);
+  if (platform === 'deriv') {
+    try { return await askGroq(platform, candidates, context); }
+    catch (e) { return { ok: true, brain: 'groq', error: e.message, summary: `Groq unavailable (${e.message}); no trade this round`, decisions: candidates.map(c => ({ id: c.id, action: 'SKIP', confidence: 0, reason: 'Groq unavailable' })) }; }
+  }
   if (window.__turboApi) return window.__turboApi(platform, candidates, context);
-  const r = await fetch('/api/ai/turbo', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Nexus': '1' }, body: JSON.stringify({ platform, candidates, context }), signal: AbortSignal.timeout(20000) });
+  const r = await fetch('/api/ai/turbo', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Nexus': '1' }, body: JSON.stringify({ platform, candidates, context }), signal: AbortSignal.timeout(8000) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(j.error || `Turbo AI failed (${r.status})`), { code: j.code });
   return j;
@@ -311,11 +322,13 @@ export async function askCapital(engine, cands, pos, { slots = 1, onStage = () =
   }
   if (engine === 'gemini') {
     onStage('gemini');
-    const g = await askGemini('capital', cands.slice(0, 6).map(capC), { pos: pos.map(capP), slots, ...(lessons ? { lessons } : {}) });
-    const t = g.decisions?.find(d => d.action === 'TAKE');
-    return { brain: 'gemini', model: g.model, latencyMs: g.latencyMs, summary: g.summary, take: t ? { id: t.id, confidence: t.confidence, reason: t.reason } : null, closes: g.closes || [] };
+    try {
+      const g = await askGemini('capital', cands.slice(0, 6).map(capC), { pos: pos.map(capP), slots, ...(lessons ? { lessons } : {}) });
+      const t = g.decisions?.find(d => d.action === 'TAKE');
+      return { brain: 'gemini', model: g.model, latencyMs: g.latencyMs, summary: g.summary, take: t ? { id: t.id, confidence: t.confidence, reason: t.reason } : null, closes: g.closes || [] };
+    } catch (e) { return { brain: 'gemini', error: e.message, summary: `Gemini unavailable (${e.message}); no action`, take: null, closes: [] }; }
   }
-  if (engine === 'groq') { onStage('groq'); return capGroq(cands, pos, slots, lessons); }
+  if (engine === 'groq') { onStage('groq'); try { return await capGroq(cands, pos, slots, lessons); } catch (e) { return { brain: 'groq', error: e.message, summary: `Groq unavailable (${e.message}); no action`, take: null, closes: [] }; } }
   onStage('jev');
   if (engine === 'jev') return capJev(cands, pos, slots, lessons);
   // both: Jev reads everything first; Groq has the final say on the top 3 when it isn't resting and Jev isn't sure.
@@ -353,9 +366,11 @@ export async function reviewTrade(platform, setup, engine, { groqCand = null, mi
   }
   if (engine === 'gemini') {
     const cand = groqCand || { id: 'review', ...setup };
-    const g = await askGemini(platform, [cand], { mode: 'assist', slots: 1, ...(lessons ? { lessons } : {}) });
-    const d = g.decisions?.[0], accept = d?.action === 'TAKE' && d.confidence >= minConf;
-    return { accept, by: 'gemini', confidence: d?.confidence || 0, reason: `Gemini ${accept ? 'accepted' : 'passed'}${d?.reason ? ` — ${d.reason}` : ''}`, ms: g.latencyMs };
+    try {
+      const g = await askGemini(platform, [cand], { mode: 'assist', slots: 1, ...(lessons ? { lessons } : {}) });
+      const d = g.decisions?.[0], accept = d?.action === 'TAKE' && d.confidence >= minConf;
+      return { accept, by: 'gemini', confidence: d?.confidence || 0, reason: `Gemini ${accept ? 'accepted' : 'passed'}${d?.reason ? ` — ${d.reason}` : ''}`, ms: g.latencyMs };
+    } catch (e) { return { accept: false, by: 'gemini', confidence: 0, reason: `Gemini unavailable (${e.message})`, ms: null }; }
   }
   const t0 = Date.now();
   const useJev = engine !== 'groq' || !groqPace.hasBudget();
@@ -385,7 +400,9 @@ export async function reviewTrade(platform, setup, engine, { groqCand = null, mi
       const d = g.decisions?.[0];
       const accept = d?.action === 'TAKE' && (d?.confidence ?? 0) >= minConf;
       return { accept, by: jev ? 'jev+groq' : 'groq', votes: [...(jev ? [jev] : []), { by: 'groq', accept, confidence: d?.confidence ?? 0, reason: d?.reason }], confidence: d?.confidence ?? 0, reason: `${jev ? `Jev ${jev.confidence}% · ` : ''}Groq ${accept ? 'took it' : 'passed'}${d?.reason ? ` — ${d.reason}` : ''}`, ms: Date.now() - t0 };
-    } catch (e) { if (!jev) throw e; }
+    } catch (e) {
+      if (!jev) return { accept: false, by: 'groq', confidence: 0, reason: `Groq unavailable (${e.message})`, ms: Date.now() - t0 };
+    }
   }
   if (jev) return jev;
   throw jerr || new Error('No AI available to review');

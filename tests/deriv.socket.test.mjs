@@ -75,6 +75,7 @@ test('capital GETs are retried once on a dropped connection, writes never are', 
 
 test('a transient lease fetch failure does not immediately stop automation', async () => {
   const src = await readFile('js/shared.js', 'utf8');
-  assert.match(src, /netFails/, 'shared must distinguish a network blip from losing the lease');
-  assert.match(src, /netFails >= 2/, 'the lease is only dropped after repeated failures');
+  assert.match(src, /leaseConflict/, 'shared must distinguish a server conflict from a network blip');
+  assert.match(src, /this\.expiresAt <= Date\.now\(\)/, 'a timeout only drops the lease after its server-issued expiry');
+  assert.doesNotMatch(src, /if \(was\) this\.onLost\?\.\(\)/, 'transport errors must not be reported as another_device');
 });

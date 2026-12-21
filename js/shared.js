@@ -1,15 +1,26 @@
 // Account-scoped trade ledger and a short server lease for one automated controller.
 // Broker positions remain authoritative. A failed lease check always blocks automatic orders.
 const SIM = new URLSearchParams(location.search).has('sim');
-const owner = (() => { try { let id = sessionStorage.getItem('nexus.controller'); if (!id) sessionStorage.setItem('nexus.controller', id = crypto.randomUUID()); return id; } catch { return crypto.randomUUID(); } })();
+const owner = (() => {
+  try {
+    // Keep the device identity across reloads. The tab lock/election still ensures only one tab
+    // may bind; reusing this ID lets that elected tab reclaim its own unexpired VPS lease.
+    const key = '__nexus_controller_owner';
+    let id = localStorage.getItem(key) || sessionStorage.getItem('nexus.controller');
+    if (!id) id = crypto.randomUUID();
+    localStorage.setItem(key, id);
+    sessionStorage.setItem('nexus.controller', id);
+    return id;
+  } catch { return crypto.randomUUID(); }
+})();
 const call = async (path, method, body) => {
-  const r = await fetch(`/api/sync/${path}`, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Nexus': '1' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(25000), cache: 'no-store' });
+  const r = await fetch(`/api/sync/${path}`, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Nexus': '1' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(5000), cache: 'no-store' });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(data.error || 'Trade sync unavailable'), { status: r.status, code: data.code });
   return data;
 };
 export const shared = {
-  scope: null, controller: false, expiresAt: 0, lastError: '', timer: null, onLost: null, netFails: 0,
+  scope: null, controller: false, expiresAt: 0, lastError: '', timer: null, onLost: null, netFails: 0, renewFlight: null, leaseConflict: false, dismissedMessage: null,
   async bind(platform, account, environment) {
     // A view-only browser tab must not acquire the shared lease and evict the elected engine tab.
     if (SIM || !account || window.nexus?.keep?.isLeader === false) return;
@@ -22,24 +33,28 @@ export const shared = {
   },
   async renew() {
     if (!this.scope || SIM) return false;
+    if (this.renewFlight) return this.renewFlight;
+    this.renewFlight = this._renewOnce();
+    try { return await this.renewFlight; }
+    finally { this.renewFlight = null; }
+  },
+  async _renewOnce() {
     try {
       const r = await call('lease', 'POST', { ...this.scope, owner });
       this.netFails = 0;
       const was = this.controller;
       this.controller = r.controller; this.expiresAt = r.expiresAt || 0; this.lastError = '';
-      if (was && !this.controller) this.onLost?.();
+      this.leaseConflict = !r.controller;
+      if (r.controller) this.dismissedMessage = null;
+      if (was && this.leaseConflict) this.onLost?.();
       showSyncStatus();
       return this.controller;
     } catch (e) {
-      const was = this.controller;
-      // A network blip ("Failed to fetch") is not another device taking the lease. Ride out a
-      // couple of failed renewals before declaring sync lost — otherwise one dropped request
-      // would stop automatic trading for the rest of the session.
+      // A timeout is not an authoritative competing-owner response. Keep the current lease
+      // until its server-issued expiry; never label a transport failure as another_device.
       this.netFails = (this.netFails || 0) + 1;
-      if (this.netFails >= 2) {
-        this.controller = false; this.expiresAt = 0; this.lastError = e.message;
-        if (was) this.onLost?.();
-      }
+      this.lastError = ['TimeoutError', 'AbortError'].includes(e.name) ? 'Sync request timed out' : e.message;
+      if (this.expiresAt <= Date.now()) this.controller = false;
       showSyncStatus();
       return false;
     }
@@ -48,10 +63,9 @@ export const shared = {
     if (SIM) return true;
     if (!this.scope) throw new Error('Automation is active on another device. This device is view only.');
     await this.renew();
-    if (this.controller) return true;
-    // Transient network failure: the last known lease is still valid, so trading may continue.
-    if (this.netFails > 0 && this.netFails < 2) return true;
-    throw new Error(this.lastError || 'Automation is active on another device. This device is view only.');
+    if (this.controller && this.expiresAt > Date.now()) return true;
+    if (this.leaseConflict) throw new Error('Automation is active on another device. This device is view only.');
+    throw new Error(this.lastError || 'Trade sync unavailable — the controller lease could not be renewed.');
   },
   async trades() { return this.scope ? (await call(`trades?${new URLSearchParams(this.scope)}`, 'GET')).trades : []; },
   async publish(trade) {
@@ -62,7 +76,7 @@ export const shared = {
   release() {
     clearInterval(this.timer); this.timer = null;
     if (this.scope && this.controller) call('lease', 'POST', { ...this.scope, owner, release: true }).catch(() => {});
-    this.controller = false; this.expiresAt = 0; this.netFails = 0;
+    this.controller = false; this.expiresAt = 0; this.netFails = 0; this.leaseConflict = false;
   },
 };
 addEventListener('pagehide', () => shared.release());
@@ -72,12 +86,15 @@ function showSyncStatus() {
   let bar = document.getElementById('nexus-sync-state');
   const needsPin = /Unlock Nexus again/.test(shared.lastError);
   if (shared.controller && !shared.lastError) { bar?.remove(); return; }
+  const leaseStillValid = shared.controller && shared.expiresAt > Date.now();
+  const message = needsPin ? 'Enter your Nexus PIN again to enable shared trades.' : leaseStillValid && shared.lastError ? `Sync heartbeat delayed (${shared.lastError}); the current lease remains valid while sync retries.` : shared.lastError ? `Trade sync unavailable: ${shared.lastError}. Automatic orders are paused.` : 'Another device controls automatic trading. You can still view and close positions here.';
+  if (shared.dismissedMessage === message) { bar?.remove(); return; }
   if (!bar) {
     bar = document.createElement('aside'); bar.id = 'nexus-sync-state';
     bar.style.cssText = 'position:fixed;z-index:99980;left:50%;bottom:18px;transform:translateX(-50%);max-width:min(95vw,560px);padding:12px 16px;border:1px solid #8b754b;border-radius:12px;background:#1c1c22;color:#fafafa;box-shadow:0 12px 40px #0009;font:14px/1.4 system-ui;display:flex;align-items:center;gap:12px';
     document.body.appendChild(bar);
   }
-  bar.textContent = needsPin ? 'Enter your Nexus PIN again to enable shared trades.' : shared.lastError ? `Trade sync unavailable: ${shared.lastError}. Automatic orders are paused.` : 'Another device controls automatic trading. You can still view and close positions here.';
+  bar.textContent = message;
   if (needsPin) {
     const button = document.createElement('button'); button.textContent = 'Unlock sync';
     button.style.cssText = 'flex:none;border:0;border-radius:8px;padding:9px;background:#eee;color:#111;cursor:pointer';
@@ -92,4 +109,9 @@ function showSyncStatus() {
     };
     bar.appendChild(button);
   }
+  const close = document.createElement('button'); close.type = 'button'; close.textContent = '×';
+  close.setAttribute('aria-label', 'Dismiss sync notification');
+  close.style.cssText = 'flex:none;border:0;background:transparent;color:#ddd;font-size:22px;line-height:1;padding:0 2px;cursor:pointer';
+  close.onclick = () => { shared.dismissedMessage = message; bar.remove(); };
+  bar.appendChild(close);
 }
