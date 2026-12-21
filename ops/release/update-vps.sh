@@ -41,6 +41,34 @@ for path in js capital deriv crypto css assets ops server vps tools package.json
  if test -e "$path"; then cp -a "$path" "$work/app/"; fi
 done
 cd "$work/app"
+# These paths predate the VPS install and may already include upstream fixes.
+if test -z "$old"; then
+ baseline=6a15dab8d57e73b23620c22b429d68aea0d45a0e
+ mkdir -p "$work/a" "$work/b"
+ for f in js/gate.js server/_lib/store.js server/_lib/sync.js; do
+  test -f "$f" && test ! -L "$f" || exit 1
+  mkdir -p "$work/a/${f%/*}" "$work/b/${f%/*}"
+  cp -p "$f" "$work/a/$f"
+  cp -p "$f" "$work/b/$f"
+  repo show "$baseline:$f" > "$work/base"
+  repo show "$next:$f" > "$work/incoming"
+  if cmp -s "$f" "$work/incoming"; then
+   echo "Already current: $f"
+  elif git merge-file -p "$f" "$work/base" "$work/incoming" > "$work/merged"; then
+   cat "$work/merged" > "$work/b/$f"
+   echo "Merged: $f"
+  else
+   rc=$?
+   if ((rc>127)); then exit "$rc"; fi
+   echo "Conflicting VPS customizations retained: $f (review required)"
+   echo "$f" >> "$work/retained"
+  fi
+ done
+ # Only regenerate these three hunks. Other paths must still apply cleanly.
+ awk '/^diff --git /{skip=($3=="a/js/gate.js" || $3=="a/server/_lib/store.js" || $3=="a/server/_lib/sync.js")} !skip' "$work/update" > "$work/adjusted"
+ (cd "$work"; git diff --no-index --no-prefix --binary a b >> adjusted || test "$?" = 1)
+ mv "$work/adjusted" "$work/update"
+fi
 if test -s "$work/update"; then git apply --check "$work/update"; git apply "$work/update"; fi
 repo archive "$next" tests tools/devserver.mjs | tar -xf -
 find js capital/js ops/runtime server vps -type f \( -name '*.js' -o -name '*.mjs' \) -print0 | xargs -0 -n1 node --check
@@ -79,6 +107,10 @@ if test -s "$work/update"; then
  grep -i '^x-nexus-instance:' "$work/headers"
  test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/api/vps-page/index.html")" = 404
  trap - ERR
+fi
+if test -s "$work/retained"; then
+ cp "$work/retained" "$base/retained-files"
+ echo 'VPS-specific files kept unchanged. See /root/nexus-updates/retained-files'
 fi
 echo "$next" > "$base/revision.tmp"
 mv "$base/revision.tmp" "$base/revision"
