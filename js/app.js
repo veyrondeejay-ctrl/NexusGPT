@@ -1,3 +1,4 @@
+import {bridge} from './vps-bridge.js';
 // Nexus app: wires the modules together and drives the interface.
 import { symIcon, typeIcon } from './bicons.js';
 import { VERSION, APP_ID, EXTERNAL_LINKS } from './config.js';
@@ -39,6 +40,9 @@ const conn = new AccountConnection();
 const ledger = new Ledger();
 const engine = new Engine({ market, scanner, conn, ledger, settings });
 const keep = new KeepAlive();
+const vps=bridge('binary',()=>({account:conn.connected?conn.account?.account_id:null,environment:conn.type,settings:settings.get(),release:()=>shared.release()}),()=>{dirtyFlag=true;});
+engine.remote=vps;
+Object.defineProperty(engine,'remoteRunning',{get:()=>vps.running});
 shared.onLost = () => { if (engine.running) engine.stop('another_device'); };
 
 export const ctx = { SIM, VERSION, turboCfg: { configured: false }, toggleTurbo, APP_ID, settings, market, scanner, conn, ledger, engine, keep, log, sounds, auth,
@@ -127,7 +131,7 @@ function header() {
     `<span class="chip ${market.state === 'live' ? 'ok' : ''}"><span class="dot ${market.state === 'live' ? 'on' : market.state === 'error' ? 'off' : 'warn'}"></span>${icon('activity')}Market ${market.state === 'live' ? 'live' : esc(market.state)}</span>`,
     `<span class="chip ${linked ? 'ok' : ''}"><span class="dot ${linked ? 'on' : conn.state === 'reconnecting' ? 'warn' : ''}"></span>${icon('link')}${linked ? 'Deriv linked' : conn.state === 'reconnecting' ? 'Reconnecting…' : 'Deriv not linked'}</span>`,
     linked ? `<span class="chip ${conn.type === 'real' ? 'real' : 'ok'}"><span class="dot ${conn.type === 'real' ? 'off' : 'on'}"></span>${icon('wallet')}${conn.type === 'real' ? 'REAL account' : 'Demo account'}</span>` : '',
-    `<span class="chip"><span class="dot ${engine.running ? 'on' : ''}"></span>${icon('power')}${engine.running ? 'Automation on' : 'Automation off'}</span>`,
+    `<span class="chip"><span class="dot ${engine.running ? 'on' : ''}"></span>${icon('power')}${vps.state ? 'VPS · '+vps.state : engine.running ? 'Automation on' : 'Automation off'}</span>`,
     `<button class="chip btn turbochip ${settings.get().turbo && ctx.turboCfg.configured ? 'on' : ''}" data-act="turbo" type="button" title="${ctx.turboCfg.configured ? 'Turbo AI co-pilot' : 'Needs a Jev (AI Gateway) key or GROQ_API_KEY'}">${icon('zap')}Turbo AI${settings.get().turbo ? ' on' : ''}</button>`,
     `<button class="chip btn" data-act="cockpit" type="button">${icon('pip')}${cockpit.isOpen ? 'Cockpit live' : 'Open cockpit'}</button>`,
     prefs.active ? `<span class="chip ${prefs.error ? '' : 'ok'}" title="${prefs.error ? esc(prefs.error) : prefs.persistent ? 'Settings, page, demo/real and automation state are saved to your Deriv login' : 'Saving is only temporary on this server'}">${icon('cloud')}${prefs.error ? 'Not saved' : 'Saved to account'}</span>` : '',
@@ -152,7 +156,7 @@ function header() {
   const tab = (k, ic, label) => `<a href="#${k}" data-tab="${k}" class="${current?.name === k ? 'on' : ''}">${icon(ic)}<span>${label}</span></a>`;
   const center = !conn.connected
     ? '<button class="pw-fab connect" data-act="connect" type="button" aria-label="Connect Deriv"><img src="/assets/scanner-on.webp" alt=""></button>'
-    : engine.running
+    : (engine.running||vps.running)
       ? `<button class="pw-fab stop" data-act="stop" type="button" aria-label="Stop automation">${icon('stop')}</button>`
       : `<button class="pw-fab go ${conn.type === 'real' ? 'real' : ''}" data-act="start" type="button" aria-label="Start automation">${icon('play')}</button>`;
   const mb = `${tab('dashboard', 'dashboard', 'Home')}${isAdmin() ? tab('scanner', 'scanner', 'Scanner') : tab('automation', 'automation', 'Auto')}<div class="pw-fabwrap">${center}<span class="${pl < 0 ? 'down' : 'up'}">${esc(money(pl, { sign: true }))}</span></div>${tab('performance', 'performance', 'Results')}<button type="button" data-act="more" class="${document.body.classList.contains('drawer') ? 'on' : ''}">${icon('menu')}<span>More</span></button>`;
@@ -232,6 +236,7 @@ ctx.resumeAutomation = () => resumeAutomation();
 
 // Automation was running when you left: resume it (after a short countdown you can cancel).
 async function resumeAutomation() {
+  if(vps.enabled)return;
   for (let i = 0; i < 60 && market.state !== 'live'; i++) await new Promise((r) => setTimeout(r, 1000));
   if (market.state !== 'live' || engine.running) return;
   let cancelled = false;
@@ -250,6 +255,7 @@ async function switchAccount(type) {
     const ok = await confirmModal({ title: 'Switch to your REAL account?', body: 'Nexus will trade with real money. Stakes, recovery and stop rules apply exactly as set. Real mode always requires a confirmed positive edge before any automatic trade.', confirm: 'Use real account', danger: true, typeToConfirm: 'REAL' });
     if (!ok) return;
   }
+  if(vps.active)return toast('Stop your current VPS session before switching accounts.', 'warn');
   if (engine.running) engine.stop('account_switch');
   await conn.switchTo(type);
   scanner.setAccount(conn.type, conn.currency);
@@ -287,13 +293,14 @@ async function toggleAI() {
 }
 
 async function startBot() {
+  if(await vps.command('start'))return;
   if (keep.isLeader === false) return toast('This tab is view-only. Use the tab that is already running Nexus.', 'warn');
   if (!conn.connected) return toast('Connect your Deriv account first.', 'warn');
   if (market.state !== 'live') return toast('Waiting for market data…', 'warn');
   try { await shared.assert(); } catch (e) { return toast(e.message, 'warn'); }
   engine.start();
 }
-function stopBot() { engine.stop('manual'); }
+async function stopBot() { if(!await vps.command('stop'))engine.stop('manual'); }
 
 async function openCockpit() {
   try { await cockpit.open(); dirtyFlag = true; } catch (e) { toast(e.message, 'warn'); }

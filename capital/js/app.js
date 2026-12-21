@@ -1,3 +1,5 @@
+import {bridge} from '/js/vps-bridge.js';
+import {shared as vpsShared} from '/js/shared.js';
 // Nexus Capital UI.
 import { esc, download, stamp } from '/js/util.js';
 import { log } from '/js/log.js';
@@ -31,6 +33,8 @@ const AI_ICON = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" str
 const BRAIN = { both: 'Jev and Groq independently', trio: 'Jev, Groq and Gemini AI independently', jev: 'Jev only', groq: 'Groq only', gemini: 'Gemini AI only', split: 'Jev, Groq and Gemini AI separately' };
 const exitTxt = (x) => (x.exitReason === 'AI_CLOSE' ? `closed by ${(ORIGIN[x.closedBy] || ['', 'AI'])[1]}${x.aiCloseWhy ? ` — ${x.aiCloseWhy}` : ''}` : (x.exitReason || '').replace(/_/g, ' ').toLowerCase());
 const E = new CapEngine();
+const vps=bridge('capital',()=>({account:E.signedIn?E.account?.accountId:null,environment:E.env,settings:E.s,release:()=>vpsShared.release()}),()=>{dirty=true;});
+if(vps.enabled&&E.s.automation==='auto')E.saveSettings({automation:'signals'});
 const liveGuardKeep = new KeepAlive(); liveGuardKeep.watchVisibility(); mountLiveGuard({ platform: 'cfds', keep: liveGuardKeep });
 window.nexusCapital = E;
 document.getElementById('gemini-key').textContent = isAdmin() ? 'Gemini AI' : 'AI 3';
@@ -179,7 +183,7 @@ function topbar() {
   $('#display-ccy').value = fx.ccy;
   const m = [['Balance', money(s.balance)], ['Equity', money(s.equity)], ['P/L', `<span class="${s.pl > 0 ? 'up' : s.pl < 0 ? 'down' : ''}">${money(s.pl)}</span>`], ['Available', money(s.available)], ['Open risk', money(s.openRisk)], ['Positions', `${s.open}/${E.positionLimit('SCALP')}`]];
   paint('metrics', m.map(([k, v]) => `<div class="m"><span>${k}</span><b>${v}</b></div>`).join(''));
-  document.querySelectorAll('[data-auto]').forEach((b) => b.classList.toggle('on', b.dataset.auto === E.s.automation));
+  document.querySelectorAll('[data-auto]').forEach((b) => b.classList.toggle('on', b.dataset.auto === (vps.running?'auto':E.s.automation)));
   const ab = $('#ai'), aiOn = E.reviewOn(); ab.classList.toggle('on', aiOn); ab.textContent = aiOn ? 'AI On' : 'AI Off';
   ab.title = scrub(aiOn ? `AI reviewer ON: ${BRAIN[E.brain()] || 'the AI'} checks every Nexus trade before it opens${E.s.automation === 'signals' ? ' (Signals mode: nothing is placed, so nothing to review)' : ''}` : 'AI reviewer OFF: Nexus trades on its own');
   const tb = $('#turbo'); tb.classList.toggle('on', !!E.s.turbo && turboCfg.configured); tb.classList.toggle('off-cfg', !turboCfg.configured);
@@ -549,7 +553,7 @@ function dock() {
     paint('dock', turboTable + `<div class="row" style="padding:8px 10px"><span class="muted">Performance per asset class × mode × strategy version. Buckets stay VALIDATING until 30 closed trades — no conclusions from small samples. QUARANTINED buckets stop auto-trading.</span></div>` + (h.length ? `<table><thead><tr><th>Asset class</th><th>Mode</th><th>Version</th><th class="num">Trades</th><th class="num">Win rate</th><th class="num">Avg R</th><th class="num">Recent avg R</th><th>State</th></tr></thead><tbody>${h.map((x) => `<tr><td>${esc(x.assetClass)}</td><td>${x.mode}</td><td class="mono">${esc(x.version)}</td><td class="num">${x.n}</td><td class="num">${fmt(x.winRate * 100, 0)}%</td><td class="num ${x.avgR > 0 ? 'up' : 'down'}">${fmt(x.avgR, 2)}</td><td class="num">${fmt(x.recentAvgR, 2)}</td><td><span class="badge ${x.state === 'HEALTHY' ? 'PRIME' : x.state === 'QUARANTINED' ? 'REJECT' : 'WAIT'}">${x.state}</span></td></tr>`).join('')}</tbody></table>` : '<div class="empty">No closed trades yet.</div>'));
   } else if (dtab === 'activity') {
     const gaugeRoot = document.getElementById('cap-latency');
-    if (isAdmin()) { if (!window.__capLatencyGauge) window.__capLatencyGauge = new LatencyGauge({ getSample: () => { const stats = E.api.stats; const cutoff = Date.now() - 300000; stats.failedAt = (stats.failedAt || []).filter((t) => t > cutoff); return { rtt: Date.now() - (stats.lastLatencyAt || 0) <= 15000 ? stats.lastLatency : null, event: stats.failedAt.at(-1) || false }; }, label: /vps|cloud|ec2|compute/i.test(navigator.userAgent) ? 'VPS' : 'Browser' }); if (!window.__capLatencyActive) { window.__capLatencyGauge.start(gaugeRoot); window.__capLatencyActive = true; } } else { gaugeRoot.replaceChildren(); }
+    if (isAdmin()) { if (!window.__capLatencyGauge) window.__capLatencyGauge = new LatencyGauge({ getSample: () => { if(vps.sample)return vps.sample; const stats = E.api.stats; const cutoff = Date.now() - 300000; stats.failedAt = (stats.failedAt || []).filter((t) => t > cutoff); return { rtt: Date.now() - (stats.lastLatencyAt || 0) <= 15000 ? stats.lastLatency : null, event: stats.failedAt.at(-1) || false }; }, label: 'Browser' }); if (!window.__capLatencyActive) { window.__capLatencyGauge.start(gaugeRoot); window.__capLatencyActive = true; } } else { gaugeRoot.replaceChildren(); }
     const ev = log.events.filter((e) => e.level !== 'debug').slice(-250).reverse();
     paint('dock', `<div class="log">${ev.map((e) => `<div class="e ${e.level}"><span class="dim">${new Date(e.t).toLocaleTimeString('en-GB', { hour12: false })}</span><span>${e.level.toUpperCase()}</span><span>${esc(e.msg)}</span></div>`).join('')}</div>`);
   } else if (dtab === 'settings' && el.__tab !== 'settings') {
@@ -623,6 +627,8 @@ document.addEventListener('click', async (e) => {
     if (t.dataset.dt) { if (t.dataset.dt !== 'activity') { window.__capLatencyGauge?.stop(); window.__capLatencyActive = false; } if (dtab !== t.dataset.dt) glide('dock'); dtab = t.dataset.dt; document.querySelectorAll('[data-dt]').forEach((b) => b.classList.toggle('on', b === t)); document.getElementById('dock').__h = null; }
     if (t.dataset.auto) {
       if (t.dataset.auto === 'auto' && E.env === 'live' && !(await confirmType('Turn on AUTO trading on your LIVE account?', 'LIVE'))) return;
+      if(t.dataset.auto==='auto'&&await vps.command('start'))return;
+      if(t.dataset.auto!=='auto'&&vps.active)await vps.command('pause');
       E.saveSettings({ automation: t.dataset.auto }); toast(`Automation: ${t.dataset.auto.toUpperCase()}`);
     }
     if (t.dataset.approve) { const r = await E.approve(t.dataset.approve); toast(r ? `Opened ${r.epic}` : 'Not executed — setup changed', r ? 'win' : 'warn'); }
@@ -684,6 +690,7 @@ document.addEventListener('wheel', (e) => {
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.id === 'display-ccy') fx.set(t.value);
+  if(t.id==='acct'&&vps.active){t.value=E.account.accountId;return toast('Stop your VPS session before switching accounts.','warn');}
   if (t.id === 'acct') E.switchAccount(t.value).catch((err) => toast(err.message, 'loss'));
   if (t.dataset.mode) E.saveSettings({ modes: { ...E.s.modes, [t.dataset.mode]: t.checked } });
   if (t.dataset.risk) E.saveSettings({ riskPct: { ...E.s.riskPct, [t.dataset.risk]: Math.max(0.05, Math.min(5, Number(t.value))) } });
@@ -715,7 +722,7 @@ function pilotModel() {
   const s = E.summary(), bal = s.balance ?? 0, br = dailyBreaker(E.trades, bal, E.s.dailyLossPct), dayPl = (br.pl || 0) + (s.pl || 0);
   const start = new Date(); start.setHours(0, 0, 0, 0);
   const today = E.trades.filter((t) => t.status === 'closed' && t.closedAt >= start.getTime()), w = today.filter((t) => t.pl > 0).length, l = today.filter((t) => t.pl < 0).length;
-  const st = !E.signedIn ? 'off' : E.s.automation === 'auto' ? 'run' : E.s.automation === 'confirm' ? 'confirm' : stoppedByYou ? 'stop' : 'pause';
+  const st = !E.signedIn ? 'off' : vps.running?'run':E.s.automation === 'auto' ? 'run' : E.s.automation === 'confirm' ? 'confirm' : stoppedByYou ? 'stop' : 'pause';
   const ai = E.s.turbo ? 'turbo' : E.s.aiReview ? 'review' : 'off', brain = E.brain();
   const NAME = { both: 'Jev + Groq', trio: 'Jev + Groq + Gemini AI', jev: 'Jev', groq: 'Groq', gemini: 'Gemini AI' };
   const lanes = ai === 'off' ? [] : ai === 'review' ? [{ who: `${brain === 'split' ? BRAIN.split : NAME[brain] || 'AI'} review`, cls: brain === 'split' || brain === 'trio' || brain === 'both' ? 'trio' : brain || 'nexus', tone: brain ? 'ok' : 'bad', progress: 1, label: brain ? 'Checking' : 'No AI', text: 'Every trade Nexus wants to open is checked by the AI first' }]
@@ -724,7 +731,7 @@ function pilotModel() {
   const closed = E.trades.filter((t) => t.status === 'closed').slice(-6).reverse().map((t) => ({ sym: E.markets.get(t.epic)?.name || t.epic, type: `${t.dir > 0 ? 'BUY' : 'SELL'} · ${t.mode || ''}`, by: (ORIGIN[t.origin] || ORIGIN.nexus)[1], byCls: OCLS[t.origin] || 'nexus', pl: t.pl }));
   return {
     logo: '/assets/engine-icon.webp', brand: 'CFDS', title: 'Nexus CFDs engine', env: SIM ? 'SIMULATOR' : E.signedIn ? `${(E.env || '').toUpperCase()} · ${E.account?.accountName || ''}` : 'Not linked', real: E.env === 'live',
-    state: st, stateText: st === 'confirm' ? 'Asks first' : null, pl: dayPl, plLabel: "Today's P/L", stop: bal * E.s.dailyLossPct / 100, target: null,
+    state: st, stateText: vps.state?'VPS · '+vps.state:st === 'confirm' ? 'Asks first' : null, pl: dayPl, plLabel: "Today's P/L", stop: bal * E.s.dailyLossPct / 100, target: null,
     stopHint: 'Stop: switch to Signals and close every open position',
     ctlNote: st === 'off' ? 'Link Capital.com first.' : st === 'run' ? 'Trading automatically. Pause keeps managing open positions but opens nothing new; Stop also closes them.' : st === 'confirm' ? 'Nexus asks you before each trade. Start = fully automatic.' : 'Paused — Nexus still watches the markets and manages open positions, but opens nothing new.',
     tel: [['Balance', money(s.balance)], ['W / L', `<em class="up">${w}</em><i>/</i><em class="down">${l}</em>`], ['Win rate', w + l ? `${Math.round((100 * w) / (w + l))}%` : '—'], ['Open', `${s.open}<i>/${E.positionLimit('SCALP')}</i>`]],
@@ -740,15 +747,17 @@ function pilotModel() {
 const pilot = mountPilot({ theme: 'cfd', fabId: 'pfab', model: pilotModel, act: async (name, v) => {
   if (name === 'play' || (name === 'auto' && v === 'auto')) {
     if (E.env === 'live' && E.s.automation !== 'auto' && !(await confirmType('Start automatic trading on your LIVE Capital.com account?', 'LIVE'))) return;
+    if(await vps.command('start'))return;
     stoppedByYou = false; E.saveSettings({ automation: 'auto' }); toast('Nexus is trading automatically', 'win');
-  } else if (name === 'pause') { E.saveSettings({ automation: 'signals' }); toast('Paused — open positions are still managed, nothing new opens'); }
+  } else if (name === 'pause') { if(await vps.command('pause'))return; E.saveSettings({ automation: 'signals' }); toast('Paused — open positions are still managed, nothing new opens'); }
   else if (name === 'stop') {
     const n = E.positions.length;
     if (n && !confirm(`Stop Nexus and close ${n} open position${n > 1 ? 's' : ''} now?`)) return;
+    if(vps.enabled){await vps.command('stop');if(vps.active)return;}
     stoppedByYou = true; E.saveSettings({ automation: 'signals' });
     for (const p of [...E.positions]) await E.closePosition(p.dealId).catch((e) => toast(e.message, 'loss'));
     toast(n ? `Stopped — closing ${n} position${n > 1 ? 's' : ''}` : 'Stopped', 'warn');
-  } else if (name === 'auto') { stoppedByYou = false; E.saveSettings({ automation: v }); }
+  } else if (name === 'auto') { if(vps.active)await vps.command('pause'); stoppedByYou = false; E.saveSettings({ automation: v }); }
   else if (name === 'ai') {
     if (v === 'off') E.saveSettings({ aiReview: false, turbo: false });
     else if (v === 'review') E.saveSettings({ aiReview: true, turbo: false });

@@ -1,6 +1,6 @@
 // Local development server: serves the static site and runs /api functions like Vercel does.
 // Usage: NEXUS_SESSION_SECRET=some-long-secret node tools/devserver.mjs  → http://localhost:3000
-import http from 'node:http';
+import {nexusHttp} from '../ops/runtime/http.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -37,7 +37,7 @@ function vercelRes(res) {
 }
 
 export function createServer() {
-  const server = http.createServer(async (req, res) => {
+  const server = nexusHttp(async (req, res) => {
     try {
     const url = new URL(req.url, `http://${req.headers.host}`);
     if (url.pathname.startsWith('/api/')) {
@@ -54,7 +54,7 @@ export function createServer() {
         if (await gate(url.pathname.replace(/^\/api\//, '').replace(/\/$/, ''), req, vr)) await mod.default(req, vr);
       } catch (e) {
         if (isClientDisconnect(e) || req.aborted || res.destroyed) { if (!res.destroyed) res.destroy(); return; }
-        if (!res.headersSent) { res.statusCode = 500; res.end(JSON.stringify({ error: e.message })); }
+        if (!res.headersSent) { res.statusCode = 500; res.end(JSON.stringify({ error: 'Request failed' })); }
         else res.destroy(e);
       }
       return;
@@ -68,6 +68,7 @@ export function createServer() {
     res.setHeader('Content-Type', TYPES[path.extname(file)] || 'application/octet-stream');
     const stream = fs.createReadStream(file);
     stream.on('error', (e) => { if (isClientDisconnect(e) || res.destroyed) return; if (!res.headersSent) { res.statusCode = 500; res.end('Internal server error'); } else res.destroy(e); });
+    res.once('close',()=>stream.destroy());
     stream.pipe(res);
     } catch (e) {
       if (isClientDisconnect(e) || req.aborted || res.destroyed) { if (!res.destroyed) res.destroy(); return; }
@@ -86,5 +87,5 @@ export function createServer() {
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   installProcessGuards();
-  createServer().listen(PORT, '0.0.0.0', () => console.log(`Nexus dev server on http://0.0.0.0:${PORT}`));
+  createServer().listen(PORT, process.env.HOST || '127.0.0.1', () => console.log(`Nexus dev server on http://${process.env.HOST || '127.0.0.1'}:${PORT}`));
 }

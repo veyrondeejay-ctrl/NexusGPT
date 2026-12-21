@@ -95,13 +95,15 @@ export class DerivSocket extends Emitter {
         log.ok('ws', `${this.name} socket connected`);
         resolve();
       };
-      ws.onmessage = (ev) => this._onMessage(ev.data);
+      ws.onmessage = (ev) => { if (this.ws === ws && this.isOpen) this._onMessage(ev.data); };
       ws.onerror = () => { log.warn('ws', `${this.name} socket error`); };
       ws.onclose = (ev) => {
+        if (this.ws !== ws || this.state === 'closed') return;
         clearTimeout(timer);
         clearInterval(this.pingTimer);
         const was = this.state;
         this.state = 'closed';
+        for (const p of this.pending.values()) clearTimeout(p.timer);
         for (const [, p] of this.pending) p.reject(Object.assign(new Error('Connection closed'), { code: 'Disconnected' }));
         this.pending.clear();
         this.subs.clear();
@@ -124,8 +126,14 @@ export class DerivSocket extends Emitter {
 
   async ping() {
     if (!this.isOpen) return;
+    const ws = this.ws, received = this.received;
     const t0 = performance.now();
-    try { await this.send({ ping: 1 }, { timeout: 10000 }); this.latency = Math.round(performance.now() - t0); } catch { /* close handler covers it */ }
+    try { await this.send({ ping: 1 }, { timeout: 10000 }); this.latency = Math.round(performance.now() - t0); } catch (err) {
+      if (err.code !== 'Timeout' || !this.isOpen || ws !== this.ws || received !== this.received) return;
+      // A blackholed link may never finish the close handshake.
+      try { ws.close(4000, 'Heartbeat timeout'); } catch {}
+      if (this.isOpen && ws === this.ws) ws.onclose({ code: 4000, reason: 'Heartbeat timeout' });
+    }
   }
 
   _onMessage(raw) {
@@ -174,12 +182,14 @@ export class DerivSocket extends Emitter {
       await new Promise((r) => setTimeout(r, wait));
       if (!this.isOpen) throw Object.assign(new Error(`${this.name} socket is not open`), { code: 'Disconnected' });
     }
+    if (req.buy && this.beforePurchase) this.beforePurchase();
     const req_id = this.reqId++;
     const payload = { ...req, req_id };
     if (onMessage) this.reqSubs.set(req_id, onMessage);
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(req_id);
+        this.reqSubs.delete(req_id);
         reject(Object.assign(new Error(`${type} timed out`), { code: 'Timeout' }));
       }, timeout);
       const expect = { ticks_history: ['history', 'candles'], ticks: ['tick'] }[type] || [type];
@@ -187,7 +197,7 @@ export class DerivSocket extends Emitter {
       this.limiter.take(type);
       this.sent++;
       log.count(`sent.${type}`);
-      try { this.ws.send(JSON.stringify(payload)); } catch (e) { clearTimeout(timer); this.pending.delete(req_id); reject(e); }
+      try { this.ws.send(JSON.stringify(payload)); } catch (e) { clearTimeout(timer); this.pending.delete(req_id); this.reqSubs.delete(req_id); reject(e); }
     });
   }
 

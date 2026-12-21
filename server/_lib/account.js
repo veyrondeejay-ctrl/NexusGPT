@@ -148,7 +148,14 @@ export function accountOf(req) {
   return a && a.id && a.dk && a.exp > now() ? a : null;
 }
 // Cookie + the PIN is still switched on (revocations and expiry apply within 15 s).
+// A scoped, in-process worker identity. Never populated from user-supplied cookies or JSON.
+export const workerIdentity=Symbol('nexus worker');
 export async function liveAccount(req) {
+  if(req[workerIdentity]){
+    const {id,gen}=req[workerIdentity];
+    const rec=await getRecord(id);
+    return rec?.admin&&!rec.demo&&rec.gen===gen&&accessOf(rec)==='active'?{a:{id,gen},rec}:null;
+  }
   const a = accountOf(req); if (!a) return null;
   const rec = await getRecord(a.id);
   if (accessOf(rec) !== 'active' || rec.gen !== a.gen) return null;

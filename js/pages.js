@@ -64,7 +64,7 @@ const dashboard = {
           <div class="card pw-ai" id="d-ai"></div>
         </aside>
       </div>`;
-    if (isAdmin()) { this.latencyGauge = new LatencyGauge({ getSample: () => ({ rtt: c.conn.socket?.latency ?? c.conn.socket?.latencyMs ?? null, event: c.conn.state === 'reconnecting' ? true : false }), label: 'Browser' }); this.latencyGauge.start(el.querySelector('#d-latency')); }
+    if (isAdmin()) { this.latencyGauge = new LatencyGauge({ getSample: () => c.engine.remote?.sample || ({ rtt: c.conn.socket?.latency ?? c.conn.socket?.latencyMs ?? null, event: c.conn.state === 'reconnecting' ? true : false }), label: 'Browser' }); this.latencyGauge.start(el.querySelector('#d-latency')); }
     el.addEventListener('click', (e) => onLinkClick(e, window.nexus));
     el.addEventListener('click', async (e) => {
       if (!e.target.closest('[data-do="today-reset"]')) return;
@@ -88,7 +88,7 @@ const dashboard = {
         <div class="pw-s">${c.conn.connected ? 'Live from Deriv' : 'Connect Deriv to see your balance'}</div>
       </div>
       <div class="pw-tile pw-pl ${sessCls(pl)}">
-        <div class="pw-k">${icon('flag')}Session P/L<span class="pw-state ${rs?.stopped ? 'stop' : c.engine.running ? 'live' : ''}">${rs?.stopped ? 'Stopped' : c.engine.running ? 'Live' : 'Idle'}</span></div>
+        <div class="pw-k">${icon('flag')}Session P/L<span class="pw-state ${rs?.stopped ? 'stop' : (c.engine.running||c.engine.remoteRunning) ? 'live' : ''}">${rs?.stopped ? 'Stopped' : (c.engine.running||c.engine.remoteRunning) ? 'Live' : 'Idle'}</span></div>
         <div class="pw-v">${money(pl, { sign: true })}</div>
         <div class="pw-gauges">
           <div><div class="pw-gl"><span>Target</span><b>+${money(s.takeProfit).slice(1)}</b></div>${seg(tgt, 'up')}</div>
@@ -134,7 +134,8 @@ function telemetryStrip(c) {
 
 // Launch control: F1-style start lights, big start/stop, key engine numbers, rules.
 function launchCard(c) {
-  const s = c.engine.s, sum = c.scanner.summary(), run = c.engine.running;
+  const s = c.engine.s, sum = c.scanner.summary(), run = (c.engine.running||c.engine.remoteRunning);
+  const remote=c.engine.remote, pending=remote?.active&&!run;
   const since = Date.now() - (c.launchAt || 0);
   // Start sequence after pressing Start: lights come on one by one (0–2 s), go out, then show green.
   const lit = since < 2000 ? Math.min(5, Math.floor(since / 400) + 1) : 0;
@@ -144,13 +145,13 @@ function launchCard(c) {
   const how = `Every signal is first shadow-traded at Deriv's real payout. A setup uses real money only after ${s.proofMinTrades}+ shadow trades prove it beats break-even (${sum.confidence}% confidence, corrected for ${sum.tests} setups tested at once), and only if a win pays at least ${s.minProfitPct}% of the stake.${pb} After a loss Nexus ${s.rotateAfterLoss ? `rotates to a different ${s.rotateMode === 'both' ? 'market and trade type' : s.rotateMode === 'market' ? 'market' : 'trade type'}` : 'waits for the next best entry'}.`;
   const real = c.conn.type === 'real' && c.conn.connected;
   return `<div class="pw-head"><div><div class="lbl">Launch control</div><h3>Scanner + trade engine</h3></div>
-      <div class="row">${c.cockpit.supported ? `<button class="btn sm ghost" data-act="cockpit" type="button">${icon('pip')}${c.cockpit.isOpen ? 'Cockpit live' : 'Cockpit'}</button>` : ''}<span class="pw-tag ${run ? 'live' : ''}">${run ? 'Armed' : 'Idle'}</span></div></div>
+      <div class="row">${c.cockpit.supported ? `<button class="btn sm ghost" data-act="cockpit" type="button">${icon('pip')}${c.cockpit.isOpen ? 'Cockpit live' : 'Cockpit'}</button>` : ''}<span class="pw-tag ${run ? 'live' : ''}">${run ? 'Armed' : pending ? esc(remote.state) : 'Idle'}</span></div></div>
     <div class="pw-lights ${phase}">${lights}</div>
     <div class="pw-go">
-      <button class="btn pw-start ${real ? 'real' : ''} ${run ? 'running' : ''}" data-act="start" type="button" ${run || !c.conn.connected ? 'disabled' : ''}>${run ? `<i class="led on"></i>Automation running` : `${icon('play')}${real ? 'Start real automation' : 'Start automation'}`}</button>
-      <button class="btn pw-stop" data-act="stop" type="button" ${run ? '' : 'disabled'}>${icon('stop')}Stop</button>
+      <button class="btn pw-start ${real ? 'real' : ''} ${run ? 'running' : ''}" data-act="start" type="button" ${run || (pending && remote.state!=='Paused') || !c.conn.connected ? 'disabled' : ''}>${run ? `<i class="led on"></i>Automation running` : pending ? (remote.state==='Paused'?'Resume':esc(remote.state)) : `${icon('play')}${real ? 'Start real automation' : 'Start automation'}`}</button>
+      <button class="btn pw-stop" data-act="stop" type="button" ${run || pending ? '' : 'disabled'}>${icon('stop')}Stop</button>
     </div>
-    ${(() => { const w = c.engine.waitReason?.(); return w ? `<div class="pw-why ${w.tone}" role="status"><i class="led"></i><span><b>Now:</b> ${esc(w.text)}</span></div>` : ''; })()}
+    ${(() => { const w = remote?.active ? {tone:run?'ok':'warn',text:'VPS · '+remote.reason} : c.engine.waitReason?.(); return w ? `<div class="pw-why ${w.tone}" role="status"><i class="led"></i><span><b>Now:</b> ${esc(w.text)}</span></div>` : ''; })()}
     <div class="pw-telem">
       <div><span>Markets</span><b>${sum.markets}</b></div>
       <div><span>Setups / tick</span><b>${sum.specs}</b></div>
@@ -186,7 +187,7 @@ function todayCard(c) {
   return `<div class="head"><div><div class="lbl">${icon('calendar')}Today · ${type === 'real' ? 'Real' : 'Demo'}</div><h3>Day's profit / loss</h3></div><button class="btn sm" data-do="today-reset" type="button">Reset</button></div>
     <div class="pw-today-v ${net < 0 ? 'down' : 'up'}">${money(net, { sign: true })}</div>
     <div class="pw-today-s"><span><b class="up">${w}</b> won</span><span><b class="down">${l}</b> lost</span><span><b>${day.length}</b> trades</span><span><b>${rows.length}</b> session${rows.length === 1 ? '' : 's'}</span>${resetAt ? `<span class="dim">since reset ${hm(resetAt)}</span>` : ''}</div>
-    <div class="pw-today-list">${rows.length ? rows.map((g, i) => `<div class="pw-sess ${g.net < 0 ? 'down' : 'up'}"><span class="n">#${rows.length - i}</span><span class="t">${hm(g.first)}–${hm(g.last)}${g.id === cur && c.engine.running ? ' <em>LIVE</em>' : ''}</span><span class="c">${g.n} trade${g.n === 1 ? '' : 's'} · ${g.n ? Math.round((100 * g.w) / g.n) : 0}% won</span><b>${money(g.net, { sign: true })}</b></div>`).join('') : '<div class="dim" style="padding:8px 0">No trades yet today — every session you run shows up here.</div>'}</div>`;
+    <div class="pw-today-list">${rows.length ? rows.map((g, i) => `<div class="pw-sess ${g.net < 0 ? 'down' : 'up'}"><span class="n">#${rows.length - i}</span><span class="t">${hm(g.first)}–${hm(g.last)}${g.id === cur && (c.engine.running||c.engine.remoteRunning) ? ' <em>LIVE</em>' : ''}</span><span class="c">${g.n} trade${g.n === 1 ? '' : 's'} · ${g.n ? Math.round((100 * g.w) / g.n) : 0}% won</span><b>${money(g.net, { sign: true })}</b></div>`).join('') : '<div class="dim" style="padding:8px 0">No trades yet today — every session you run shows up here.</div>'}</div>`;
 }
 
 // Turbo AI panel: the two AIs as "drivers", mini-sector progress and the next-round timer.
@@ -210,7 +211,7 @@ function aiPanel(c) {
   if (!s.turbo) {
     const names = brain === 'trio' ? ['jev', 'groq', 'gemini'] : brain === 'both' || brain === 'split' ? ['jev', 'groq'] : [brain].filter(Boolean);
     const reviewers = `<div class="pw-drivers">${names.map(k => `<div class="pw-driver ${cfg[k] ? 'idle' : 'bad'}"><div class="pw-dh"><i class="led"></i><b>${k === 'jev' ? 'Jev' : k === 'groq' ? 'Groq' : 'Gemini AI'}</b></div><div class="pw-ds">${cfg[k] ? 'Connected · reviews Nexus trades' : 'Unavailable'}</div></div>`).join('')}</div>`;
-    return `${head}${learnLine}<div class="pw-mode"><span>${modeTxt}</span><span class="pw-round">Nexus qualifies the setup · each AI reviews independently · first approval can trade</span></div>${reviewers}${revLine}<p class="cap" style="margin-top:8px">${c.engine.running ? 'The AIs review Nexus entries; they do not place independent picks in Reviewer mode.' : 'Standing by — reviews start when you start automation. No AI calls while stopped.'}</p>`;
+    return `${head}${learnLine}<div class="pw-mode"><span>${modeTxt}</span><span class="pw-round">Nexus qualifies the setup · each AI reviews independently · first approval can trade</span></div>${reviewers}${revLine}<p class="cap" style="margin-top:8px">${(c.engine.running||c.engine.remoteRunning) ? 'The AIs review Nexus entries; they do not place independent picks in Reviewer mode.' : 'Standing by — reviews start when you start automation. No AI calls while stopped.'}</p>`;
   }
   const H = E.brainHealth || {};
   const wants = brain === 'trio' ? ['jev', 'groq', 'gemini'] : brain === 'gemini' ? ['gemini'] : brain === 'groq' ? ['groq'] : brain === 'jev' ? ['jev'] : ['jev', 'groq'];
@@ -845,7 +846,7 @@ const activity = {
     paint('a-health', box('Market feed', [['State', esc(m.state)], ['Markets ready', `${m.ready}/${m.markets}`], ['Budget used', esc(JSON.stringify(m.socket?.budget || {}))]])
       + box('Trading link', [['State', esc(c.conn.state)], ['Latency', ws?.latencyMs != null ? `${ws.latencyMs} ms` : '—'], ['Sent / received', ws ? `${ws.sent} / ${ws.received}` : '—'], ['Trade budget', esc(ws?.budget?.trade || '—')]])
       + box('Pricing', [['Quotes from', sum.quoteSource], ['Price gap (avg)', sum.priceGapAvgPct != null ? `${sum.priceGapAvgPct}% over ${c.scanner.priceGap.n} fills` : 'no fills yet'], ['History replay', sum.seed.state]])
-      + box('Engine', [['Automation', c.engine.running ? 'on' : 'off'], ['Reconciled', c.engine.reconciled ? 'yes' : 'no'], ['Mode', sum.mode], ['Tab', c.keep.isLeader === false ? 'view-only' : 'in control'], ['Browser pauses', c.keep.gaps.length]]));
+      + box('Engine', [['Automation', (c.engine.running||c.engine.remoteRunning) ? 'on' : 'off'], ['Reconciled', c.engine.reconciled ? 'yes' : 'no'], ['Mode', sum.mode], ['Tab', c.keep.isLeader === false ? 'view-only' : 'in control'], ['Browser pauses', c.keep.gaps.length]]));
     const ev = c.log.events.filter((e) => logLevel === 'all' ? e.level !== 'debug' : logLevel === 'warn' ? (e.level === 'warn' || e.level === 'error') : e.level === logLevel).slice(-300).reverse();
     paint('a-log', ev.length ? ev.map((e) => `<div class="e ${e.level} ${e.prev ? 'prev' : ''}"><span class="dim">${timeHMS(e.t)}</span><span class="lv">${e.level.toUpperCase()}</span><span class="c dim">${esc(e.cat)}</span><span class="m">${esc(e.msg)}</span>${e.data !== undefined && (e.level === 'error' || e.level === 'debug') ? `<span class="data">${esc(JSON.stringify(e.data))}</span>` : ''}</div>`).join('') : '<div class="empty">No events at this level yet.</div>');
   },

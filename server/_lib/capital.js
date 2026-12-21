@@ -20,6 +20,7 @@ export async function createSession({ env, apiKey, identifier, password }) {
     }[code] || `Capital.com login failed (${code})`;
     throw Object.assign(new Error(msg), { status: r.status === 429 ? 429 : 401, code });
   }
+  if (!r.headers.get('CST') || !r.headers.get('X-SECURITY-TOKEN')) throw Object.assign(new Error('Incomplete Capital session'), { status: 502 });
   return { cst: r.headers.get('CST'), xst: r.headers.get('X-SECURITY-TOKEN'), info: json };
 }
 
@@ -54,13 +55,18 @@ export async function capCall(sess, method, path, body) {
     try { s2 = await createSession(sess); }
     catch (e) { if (e.status !== 429) throw e; await new Promise((r) => setTimeout(r, 1200 + Math.random() * 800)); s2 = await createSession(sess); }
     renewed = { ...sess, cst: s2.cst, xst: s2.xst, accountId: sess.accountId };
-    if (sess.accountId && s2.info?.currentAccountId && s2.info.currentAccountId !== sess.accountId) {
-      await timedFetch(`${BASE[sess.env]}/api/v1/session`, { method: 'PUT', headers: { CST: renewed.cst, 'X-SECURITY-TOKEN': renewed.xst, 'Content-Type': 'application/json' }, body: JSON.stringify({ accountId: sess.accountId }) }).catch(() => {});
+    if (sess.accountId && s2.info?.currentAccountId !== sess.accountId) {
+      const switched = await timedFetch(`${BASE[sess.env]}/api/v1/session`, { method: 'PUT', headers: { CST: renewed.cst, 'X-SECURITY-TOKEN': renewed.xst, 'Content-Type': 'application/json' }, body: JSON.stringify({ accountId: sess.accountId }) });
+      if (!switched.ok) throw Object.assign(new Error('Could not restore selected Capital account'), { status: 409 });
+      renewed.xst = switched.headers.get('X-SECURITY-TOKEN') || renewed.xst;
     }
     Object.assign(sess, renewed);
     r = await doFetch();
   }
   const text = await r.text();
   let json; try { json = text ? JSON.parse(text) : {}; } catch { json = { raw: text }; }
+  if (method === 'GET' && r.ok && (!json || typeof json !== 'object' || 'raw' in json || !text || (path.split('?')[0] === '/api/v1/positions' && !Array.isArray(json.positions)))) {
+    throw Object.assign(new Error('Invalid Capital read response'), { status: 502 });
+  }
   return { status: r.status, json, renewed, xst: r.headers.get('X-SECURITY-TOKEN') };
 }

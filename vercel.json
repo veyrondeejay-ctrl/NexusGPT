@@ -3,6 +3,10 @@
     {
       "source": "/api/:path*",
       "destination": "https://74-50-81-213.sslip.io/api/:path*"
+    },
+    {
+      "source": "/vps/:path*",
+      "destination": "https://74-50-81-213.sslip.io/api/vps-page/:path*"
     }
   ]
 }

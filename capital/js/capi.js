@@ -43,7 +43,16 @@ export class CapApi {
           if (window.__capApi) ({ status, json } = await window.__capApi(method, path, body));
           else {
             const r = await fetch('/api/capital/proxy', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Nexus': '1' }, body: JSON.stringify({ method, path, body }), signal: AbortSignal.timeout(20000) });
-            status = r.status; json = await r.json().catch(() => ({}));
+            status = r.status;
+            json = await r.json().catch(() => null);
+            if (!json || typeof json !== 'object') {
+              if (r.ok) throw new TypeError('Invalid Capital proxy response');
+              json = {};
+            }
+          }
+          if (method === 'GET' && i === 0 && [502, 503, 504].includes(status)) {
+            await new Promise((r) => setTimeout(r, 500 + Math.random() * 500));
+            continue;
           }
           break;
         } catch (e) {

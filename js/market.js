@@ -73,10 +73,14 @@ export class MarketFeed extends Emitter {
       if (x.step && !this.symbols.some((m) => /^stp/i.test(m.symbol) || /^Step/i.test(m.name))) log.warn('market', 'Step indices are switched on, but Deriv lists none for this app right now');
       log.ok('market', `${this.symbols.length} markets available`, { symbols: this.symbols.map((s) => s.symbol) });
       this.emit('symbols', this.symbols);
-      for (const s of this.symbols) {
-        if (!this.current(gen, sock)) return;
-        await this._subscribe(s, sock, gen);
-      }
+      // Keep the socket limiter, but overlap history downloads on long RTT links.
+      const pending = [...this.symbols];
+      const subscribeNext = async () => {
+        while (pending.length && this.current(gen, sock) && sock.isOpen) {
+          await this._subscribe(pending.shift(), sock, gen);
+        }
+      };
+      await Promise.all(Array.from({length: 3}, subscribeNext));
       if (!this.current(gen, sock) || !sock.isOpen) return; // a socket that dropped mid-loop is not "live"
       this.state = 'live';
       this.retry = 0;
