@@ -24,7 +24,7 @@ idle(){
   exit 75
  fi
 }
-idle
+if [[ -z ${1:-} ]]; then idle; fi
 test "$(df -Pk . | awk 'END{print $4}')" -gt 180000
 work=$(mktemp -d "$base/stage.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
@@ -46,6 +46,20 @@ repo archive "$next" tests tools/devserver.mjs | tar -xf -
 find js capital/js ops/runtime server vps -type f \( -name '*.js' -o -name '*.mjs' \) -print0 | xargs -0 -n1 node --check
 node --test tests/{vps-access,remote-status,recovery.test,vps.test,shared.lease.test,devserver.resilience.test,sync.api.test,deriv.socket.test}.mjs
 cd "$app"
+repo archive "$next" ops/release/feed-check.mjs | tar -xf - -C "$work/app"
+timeout 30 node "$work/app/ops/release/feed-check.mjs" || echo 'Feed check unavailable'
+if [[ -n ${1:-} ]]; then
+ for ((i=0;i<90;i++)); do
+  compgen -G '/var/lib/nexus/controllers/*.sealed' >/dev/null || break
+  if ((i%6==0)); then
+   echo 'Waiting for Stop in the admin dashboard. Paused sessions still manage positions.'
+   for p in binary capital; do
+    if test -f "/var/lib/nexus/controllers/$p.sealed"; then echo "Saved session: $p"; fi
+   done
+  fi
+  sleep 10
+ done
+fi
 idle
 if test -s "$work/update"; then
  git apply --check "$work/update"
