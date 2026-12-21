@@ -38,6 +38,11 @@ const statusChip = (st) => (st === 'open' ? '<span class="stchip open">Open</spa
 export const originBadge = (o) => { const [k, l, tip] = ORIGIN[o] || ORIGIN.nexus; return `<span class="origin ${k}"${isAdmin() ? ` title="${tip}"` : ''}><i></i>${l}</span>`; };
 const hb = (c, v, o) => (c.settings.get().hideBalances ? '••••' : money(v, o));
 const plCls = (v) => (v > 0 ? 'up' : v < 0 ? 'down' : '');
+function displaySession(engine) {
+  if (!engine.remote?.active) return engine.rs;
+  const m = engine.remote.metrics;
+  return {sessionPL:m?.pl, ...m?.counts};
+}
 const sessCls = (v) => (Number(v) < 0 ? 'down' : 'up'); // session P/L: always green or red
 const REASON = {
   proven_edge: 'Proven in shadow — ready for real trades', probation: 'Profitable in shadow — minimum-stake probation', shadow_proving: 'Shadow-trading to prove itself', shadow_rejected: 'Shadow record is below break-even',
@@ -77,7 +82,7 @@ const dashboard = {
   update(c, paint) {
     paint('d-strip', telemetryStrip(c));
     paint('d-today', todayCard(c));
-    const rs = c.engine.rs, s = c.engine.s, sum = c.scanner.summary(); // effective (Adapt to balance)
+    const rs = displaySession(c.engine), s = c.engine.s, sum = c.scanner.summary(); // effective (Adapt to balance)
     const pl = rs?.sessionPL || 0;
     const tgt = Math.min(100, Math.max(0, (pl / s.takeProfit) * 100)), lim = Math.min(100, Math.max(0, (-pl / s.stopLoss) * 100));
     const seg = (pctv, cls) => `<div class="pw-seg ${cls}">${Array.from({ length: 20 }, (_, i) => `<i class="${(i + 1) * 5 <= pctv + 0.001 ? 'on' : ''}"></i>`).join('')}</div>`;
@@ -89,7 +94,7 @@ const dashboard = {
       </div>
       <div class="pw-tile pw-pl ${sessCls(pl)}">
         <div class="pw-k">${icon('flag')}Session P/L<span class="pw-state ${rs?.stopped ? 'stop' : (c.engine.running||c.engine.remoteRunning) ? 'live' : ''}">${rs?.stopped ? 'Stopped' : (c.engine.running||c.engine.remoteRunning) ? 'Live' : 'Idle'}</span></div>
-        <div class="pw-v">${money(pl, { sign: true })}</div>
+        <div class="pw-v">${c.engine.remote?.active && !Number.isFinite(rs?.sessionPL) ? '—' : money(pl, { sign: true })}</div>
         <div class="pw-gauges">
           <div><div class="pw-gl"><span>Target</span><b>+${money(s.takeProfit).slice(1)}</b></div>${seg(tgt, 'up')}</div>
           <div><div class="pw-gl"><span>Stop loss</span><b>−${money(s.stopLoss).slice(1)}</b></div>${seg(lim, 'down')}</div>
@@ -100,11 +105,13 @@ const dashboard = {
         <div class="pw-v">${sum.ready}<small> + ${sum.probation} probation</small></div>
         <div class="pw-s">${sum.proven}/${sum.provable} setups proven${sum.closest ? ` · closest: ${esc(sum.closest.label)} (${pct(sum.closest.lb)} vs ${pct(sum.closest.breakeven)} needed)` : ''}</div>
       </div>`);
-    const st = summarize(rs ? c.ledger.forSession(c.engine.session.id) : []);
+    const st = c.engine.remote?.active
+      ? {wins:rs.wins, losses:rs.losses, count:rs.wins+rs.losses, winRate:rs.wins/(rs.wins+rs.losses)}
+      : summarize(rs ? c.ledger.forSession(c.engine.session.id) : []);
     paint('d-stats', `
-      <div class="pw-stat"><span>Contracts</span><b>${rs?.placed || 0}</b></div>
-      <div class="pw-stat up"><span>Won</span><b>${st.wins}</b></div>
-      <div class="pw-stat down"><span>Lost</span><b>${st.losses}</b></div>
+      <div class="pw-stat"><span>Contracts</span><b>${rs?.placed ?? (c.engine.remote?.active?'—':0)}</b></div>
+      <div class="pw-stat up"><span>Won</span><b>${st.wins ?? '—'}</b></div>
+      <div class="pw-stat down"><span>Lost</span><b>${st.losses ?? '—'}</b></div>
       <div class="pw-stat best"><span>Win rate</span><b>${st.count ? pct(st.winRate, 0) : '—'}</b></div>`);
     paint('d-core', launchCard(c));
     paint('d-link', linkCard(c));
@@ -116,7 +123,7 @@ const dashboard = {
 // Broadcast-style telemetry strip: one line of live system status.
 function telemetryStrip(c) {
   const sum = c.scanner.summary(), m = c.market.health();
-  const open = c.engine.open.size, max = c.settings.get().maxConcurrent;
+  const open = c.engine.remote?.metrics?.open ?? c.engine.open.size, max = c.settings.get().maxConcurrent;
   const conn = c.conn.connected ? (c.engine.reconciled ? 'Connected' : 'Checking contracts') : c.conn.state === 'reconnecting' ? 'Reconnecting' : 'Not linked';
   const env = c.SIM ? 'Simulator' : c.conn.connected ? (c.conn.type === 'real' ? 'Real' : 'Demo') : '—';
   const cell = (k, v, cls = '') => `<div class="pw-cell ${cls}"><span>${k}</span><b>${v}</b></div>`;
@@ -128,7 +135,7 @@ function telemetryStrip(c) {
     ${cell('Signals', `${sum.ready} ready · ${sum.probation} prob.`)}
     ${cell('Slots', `${max - open}/${max} free`)}
     ${cell('Entry gate', `${sum.confidence}%${(c.conn.type === 'real' ? s0(c).probationOnReal : s0(c).probation) ? ' + trial' : ''}`, 'hl')}
-    ${cell('Continuity', c.cockpit.isOpen ? 'Cockpit' : c.keep.wakeLock ? 'Awake lock' : 'Tab')}
+    ${cell('Continuity', c.engine.remote?.active ? 'Server' : c.cockpit.isOpen ? 'Cockpit' : c.keep.wakeLock ? 'Awake lock' : 'Tab')}
   </div>`;
 }
 
@@ -206,6 +213,21 @@ function aiPanel(c) {
   const MODES = [['engine', 'Engine only', 'Nexus trades alone — no AI calls'], ['review', 'Reviewer', 'The AI checks each Nexus trade first'], ['turbo', 'Turbo', 'Nexus trades, and the AIs add picks from qualified setups']];
   const head = `<div class="pw-head"><div><div class="lbl">${icon('zap')}Mode</div><h3>${mode === 'engine' ? 'Nexus trades alone' : brainTxt}</h3></div></div>
     <div class="pw-modes" role="radiogroup" aria-label="Trading mode">${MODES.map(([k, l, tip]) => `<button type="button" role="radio" aria-checked="${mode === k}" class="${mode === k ? 'on' : ''}" data-act="mode" data-mode="${k}" title="${tip}"${k !== 'engine' && !cfg.configured ? ' disabled' : ''}>${l}</button>`).join('')}</div>`;
+  if (E.remote?.active && aiOn) {
+    const lanes = E.remote.metrics?.ai;
+    if (!lanes?.length) return head + '<p class="cap">Server · Waiting for AI activity data</p>' + learnLine;
+    const names = {jev:'Jev',groq:'Groq',gemini:'Gemini AI'};
+    const cards = lanes.map(a => {
+      const age = Number.isFinite(a.at) ? Math.max(0,Math.round((Date.now()-a.at)/1000)) : null;
+      const status = age == null ? 'Waiting for first response' : (a.ok?'Answered':'Failed')+' · '+age+'s ago';
+      const progress = Math.max(0,Math.min(100,Math.round(Number(a.progress)*100)||0));
+      return `<div class="pw-driver ${a.ok===false?'bad':a.ok?'ok':'idle'}"><div class="pw-dh"><i class="led"></i><b>${esc(names[a.key]||a.key)}</b></div>
+        <div class="pw-ds">${status}</div>
+        ${Number.isFinite(a.used)?'<div class="pw-dr">'+a.used.toLocaleString()+' tokens today</div>':''}
+        <div class="pw-prog mini"><div class="pw-track"><i style="width:${progress}%"></i></div><div class="pw-status">${esc(a.text)}</div></div></div>`;
+    });
+    return head + '<div class="pw-mode">Server · '+esc(E.remote.state)+'</div><div class="pw-drivers">'+cards.join('')+'</div>'+learnLine;
+  }
   if (!cfg.configured) return `${head}<p class="cap keep">No AI is reachable right now — Engine only.</p>`;
   if (!aiOn) return `${head}<p class="cap"><b>Engine only</b>: Nexus trades its proven setups by itself and makes no AI calls. <b>Reviewer</b>: the AI (${brainTxt}) checks each trade Nexus is about to place. <b>Turbo</b>: the AIs may also add their own picks — only from setups that passed the same proof checks.</p>`;
   if (!s.turbo) {
@@ -856,15 +878,15 @@ export const PAGES = { dashboard, scanner, manual, automation, performance: perf
 
 // ---------------------------------------------------------------- floating cockpit
 export function cockpitHTML(c) {
-  const E = c.engine, rs = E.rs, s = c.engine.s, now = Date.now();
-  const pl = rs?.sessionPL || 0, w = rs?.wins || 0, l = rs?.losses || 0, real = c.conn.type === 'real' && c.conn.connected;
+  const E = c.engine, rs = displaySession(E), s = c.engine.s, now = Date.now();
+  const pl = rs?.sessionPL || 0, w = rs?.wins ?? (E.remote?.active?'—':0), l = rs?.losses ?? (E.remote?.active?'—':0), real = c.conn.type === 'real' && c.conn.connected;
   const open = c.ledger.trades.filter((t) => t.status === 'open').slice(-4).reverse();
   const recent = c.ledger.trades.filter((t) => t.status !== 'open').slice(-6).reverse();
   // Session P/L drawn between the stop (left) and the target (right); the centre line is break-even.
   const span = Math.max(1, (+s.takeProfit || 0) + (+s.stopLoss || 0));
   const pos = Math.max(0, Math.min(1, ((+s.stopLoss || 0) + pl) / span));
   const zero = (+s.stopLoss || 0) / span;
-  const state = E.running ? ['run', 'Racing'] : rs?.stopped ? ['stop', STOP_LABEL[rs.stopped] || rs.stopped] : ['idle', 'In the garage'];
+  const state = E.remote?.active ? [E.remoteRunning?'run':'idle',E.remote.state] : E.running ? ['run', 'Racing'] : rs?.stopped ? ['stop', STOP_LABEL[rs.stopped] || rs.stopped] : ['idle', 'In the garage'];
   const lanes = s.turbo ? E.activeLanes().map(([k, brain]) => { const st = E.aiStatus(now, k); const who = k === 'main' ? ({ both: 'Jev + Groq', jev: 'Jev', groq: 'Groq' })[brain] || 'AI' : k === 'jev' ? 'Jev' : 'Groq';
     return `<div class="ckl ${st.tone}" title="${esc(st.text)}"><span class="ckl-n"><i class="${k === 'main' ? (brain === 'both' ? 'duo' : brain) : k}"></i>${who}</span><span class="ckl-bar"><b style="width:${Math.round((st.progress || 0) * 100)}%"></b></span><span class="ckl-t">${st.tone === 'work' ? 'Deciding' : st.tone === 'warn' ? 'Paused' : st.tone === 'bad' ? 'Issue' : st.tone === 'idle' || st.tone === 'off' ? 'Standby' : 'Ready'}</span></div>`; }).join('') : '<div class="ckl off"><span class="ckl-n"><i class="nexus"></i>Nexus Engine</span><span class="ckl-t">AI off</span></div>';
   const row = (t) => `<li class="${t.status === 'open' ? 'open' : t.profit > 0 ? 'won' : t.profit < 0 ? 'lost' : ''}"><div class="ckr-main"><span class="ckr-sym">${symIcon(t.symbol)}${esc(t.symbol)}</span><span class="ckr-type">${typeIcon(t)}${esc(t.label || t.contract_type)}</span></div><div class="ckr-by">${originBadge(t.origin)}</div><div class="ckr-pl ${t.status === 'open' ? '' : plCls(t.profit)}">${t.status === 'open' ? '<span class="ckr-live">LIVE</span>' : money(t.profit, { sign: true })}</div></li>`;
@@ -876,14 +898,14 @@ export function cockpitHTML(c) {
     </header>
     <section class="ck2-hero">
       <div class="k">Session P/L</div>
-      <div class="ck2-pl ${sessCls(pl)}">${money(pl, { sign: true })}</div>
+      <div class="ck2-pl ${sessCls(pl)}">${c.engine.remote?.active && !Number.isFinite(rs?.sessionPL) ? '—' : money(pl, { sign: true })}</div>
       <div class="ck2-track" title="Stop −${s.stopLoss} · target +${s.takeProfit}"><span class="z" style="left:${(zero * 100).toFixed(1)}%"></span><span class="dot ${pl >= 0 ? 'up' : 'down'}" style="left:${(pos * 100).toFixed(1)}%"></span></div>
       <div class="ck2-ends"><span>Stop −${esc(String(s.stopLoss))}</span><span>Target +${esc(String(s.takeProfit))}</span></div>
     </section>
     <section class="ck2-tel">
       <div><span class="k">Balance</span><b>${c.conn.balance == null ? '—' : hb(c, c.conn.balance)}</b></div>
       <div><span class="k">W / L</span><b><em class="up">${w}</em><i>/</i><em class="down">${l}</em></b></div>
-      <div><span class="k">Win rate</span><b>${w + l ? Math.round((100 * w) / (w + l)) + '%' : '—'}</b></div>
+      <div><span class="k">Win rate</span><b>${Number(w + l) ? Math.round((100 * w) / (w + l)) + '%' : '—'}</b></div>
       <div><span class="k">Open</span><b>${E.open.size}<i>/${s.maxConcurrent}</i></b></div>
     </section>
     <section class="ck2-lanes">${lanes}</section>

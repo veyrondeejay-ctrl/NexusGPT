@@ -58,6 +58,10 @@ export function bridge(platform,selection,changed){
  }
  const state=()=>current()?(Date.now()-job.updatedAt>24000?'Heartbeat overdue':job.state):null;
  return {get reason(){return current()?(state()==='Heartbeat overdue'?state():job.info?.reason||state()):null},
+ get metrics(){
+  if(!current()||!Number.isFinite(job.updatedAt)||!['Running','Paused'].includes(state()))return null;
+  return job.info||null;
+ },
  get sample(){return current()?{label:'Server',rtt:['Running','Paused'].includes(state())?job.info?.ping:null,event:state()==='Reconnecting'}:null},
  enabled,command,get active(){return current()},get running(){return state()==='Running'&&job.mode==='start'},get state(){return state()}};
 }

@@ -121,11 +121,12 @@ function header() {
   const sum = scanner.summary();
   $('#h-scan').textContent = Number.isFinite(sum.avgQuality) ? `${Math.round(sum.avgQuality)}` : '—';
   const rs = engine.rs;
-  const pl = rs ? rs.sessionPL : 0;
+  const m=vps.metrics;
+  const pl = vps.active ? m?.pl : rs ? rs.sessionPL : 0;
   const plEl = $('#h-pl');
-  plEl.textContent = money(pl, { sign: true });
+  plEl.textContent = Number.isFinite(pl)?money(pl, { sign: true }):'—';
   plEl.className = `v ${pl < 0 ? 'down' : 'up'}`;
-  $('#h-pl-sub').textContent = rs ? `${engine.session.accountType} · ${rs.placed} trades` : 'no session';
+  $('#h-pl-sub').textContent = vps.active ? 'Server · '+(m?.counts ? m.counts.placed+' trades' : vps.state) : rs ? `${engine.session.accountType} · ${rs.placed} trades` : 'no session';
   const linked = conn.connected;
   const chips = [
     `<span class="chip ${market.state === 'live' ? 'ok' : ''}"><span class="dot ${market.state === 'live' ? 'on' : market.state === 'error' ? 'off' : 'warn'}"></span>${icon('activity')}Market ${market.state === 'live' ? 'live' : esc(market.state)}</span>`,
@@ -371,7 +372,7 @@ engine.on('stopped', ({ reason, label }) => {
   toast(`Automation stopped — ${label}`, reason === 'target' ? 'win' : reason === 'manual' ? '' : 'warn');
   notify(`Nexus stopped: ${label}`);
 });
-engine.on('foreign', () => toast('Another device or bot placed a trade on this account. Automation paused.', 'warn'));
+engine.on('foreign', () => !vps.active && toast('Another device or bot placed a trade on this account. Automation paused.', 'warn'));
 engine.on('started', () => { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); });
 function notify(text) { try { if (document.hidden && Notification.permission === 'granted') new Notification('Nexus', { body: text, icon: '/assets/icon-192.png' }); } catch { /* */ } }
 

@@ -8,6 +8,7 @@ let mode=d.mode,verified=false,lastPositions=0,lastTick=0,downSince=Date.now();
 const binary=d.platform==='binary';
 const request=globalThis.fetch;
 const {engine:e,shared,market,scanner,conn,ledger}=await engines(d);
+const pace=binary?(await import('../../js/turbo.js')).groqPace:null;
 const analysis=analyse({engine:e,scanner},store);
 const held=()=>verified&&shared.controller&&shared.expiresAt>Date.now()&&Date.now()<d.expires;
 const fresh=()=>Date.now()-(binary?lastTick:lastPositions)<15000;
@@ -138,6 +139,21 @@ function beat(){
  const info=binary?{open:e.open.size,balance:conn.balance,currency:conn.currency,ping:conn.socket?.latency,markets:market.buffers.size,pl:e.rs?.sessionPL||0}
  :{open:e.positions.length,balance:e.account?.balance?.balance,currency:e.account?.currency,ping:e.api.stats.lastLatency,markets:e.markets.size,pl:e.positions.reduce((s,p)=>s+(p.upl||0),0)};
  if(binary){
+  if(e.rs){
+   const {placed,wins,losses}=e.rs;
+   info.counts={placed,wins,losses};
+  }
+  // Diagnostics must never delay the heartbeat on an unavailable provider.
+  try{
+   info.ai=e.activeLanes().map(([key])=>{
+    const h=e.brainHealth[key];
+    const a=e.s.turbo?e.aiStatus(Date.now(),key):null;
+    return {key,ok:h?.ok,at:h?.at,progress:a?.progress,
+     text:h?.ok===false?(h.keyProblem?'Check provider credentials':'Last call failed'):
+      e.lane(key)?.ai?.error?'Last round failed':String(a?.text||'Reviewing qualified entries').replace(/https?:\/\/\S+/g,'').slice(0,180),
+     used:key==='groq'?pace.used():undefined};
+   });
+  }catch{delete info.ai}
   info.connection={account:conn.state,market:market.state,reconciled:e.reconciled,feedAgeMs:lastTick?Date.now()-lastTick:null,lease:held()};
   info.reason=state==='Running'?e.waitReason()?.text:
    state!=='Reconnecting'?state:!conn.connected?'Deriv account '+conn.state:
