@@ -131,7 +131,7 @@ function header() {
     `<span class="chip ${market.state === 'live' ? 'ok' : ''}"><span class="dot ${market.state === 'live' ? 'on' : market.state === 'error' ? 'off' : 'warn'}"></span>${icon('activity')}Market ${market.state === 'live' ? 'live' : esc(market.state)}</span>`,
     `<span class="chip ${linked ? 'ok' : ''}"><span class="dot ${linked ? 'on' : conn.state === 'reconnecting' ? 'warn' : ''}"></span>${icon('link')}${linked ? 'Deriv linked' : conn.state === 'reconnecting' ? 'Reconnecting…' : 'Deriv not linked'}</span>`,
     linked ? `<span class="chip ${conn.type === 'real' ? 'real' : 'ok'}"><span class="dot ${conn.type === 'real' ? 'off' : 'on'}"></span>${icon('wallet')}${conn.type === 'real' ? 'REAL account' : 'Demo account'}</span>` : '',
-    `<span class="chip"><span class="dot ${engine.running ? 'on' : ''}"></span>${icon('power')}${vps.state ? 'VPS · '+vps.state : engine.running ? 'Automation on' : 'Automation off'}</span>`,
+    `<span class="chip"><span class="dot ${engine.running ? 'on' : ''}"></span>${icon('power')}${vps.state ? 'Server · '+vps.state : engine.running ? 'Automation on' : 'Automation off'}</span>`,
     `<button class="chip btn turbochip ${settings.get().turbo && ctx.turboCfg.configured ? 'on' : ''}" data-act="turbo" type="button" title="${ctx.turboCfg.configured ? 'Turbo AI co-pilot' : 'Needs a Jev (AI Gateway) key or GROQ_API_KEY'}">${icon('zap')}Turbo AI${settings.get().turbo ? ' on' : ''}</button>`,
     `<button class="chip btn" data-act="cockpit" type="button">${icon('pip')}${cockpit.isOpen ? 'Cockpit live' : 'Open cockpit'}</button>`,
     prefs.active ? `<span class="chip ${prefs.error ? '' : 'ok'}" title="${prefs.error ? esc(prefs.error) : prefs.persistent ? 'Settings, page, demo/real and automation state are saved to your Deriv login' : 'Saving is only temporary on this server'}">${icon('cloud')}${prefs.error ? 'Not saved' : 'Saved to account'}</span>` : '',
@@ -255,7 +255,7 @@ async function switchAccount(type) {
     const ok = await confirmModal({ title: 'Switch to your REAL account?', body: 'Nexus will trade with real money. Stakes, recovery and stop rules apply exactly as set. Real mode always requires a confirmed positive edge before any automatic trade.', confirm: 'Use real account', danger: true, typeToConfirm: 'REAL' });
     if (!ok) return;
   }
-  if(vps.active)return toast('Stop your current VPS session before switching accounts.', 'warn');
+  if(vps.active)return toast('Stop your current Server session before switching accounts.', 'warn');
   if (engine.running) engine.stop('account_switch');
   await conn.switchTo(type);
   scanner.setAccount(conn.type, conn.currency);

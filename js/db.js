@@ -166,11 +166,15 @@ export const db = {
     const local = await tx('trades', 'readonly', (s) => (s ? req(s.getAll()) : Object.values(lsGet('nexus.trades', {}))));
     if (!shared.scope) return local;
     try {
+      const scope = shared.scope;
       const remote = await shared.trades();
+      if (scope !== shared.scope || !Array.isArray(remote)) return local;
+      const remoteIds = new Set(remote.map(t => t.id));
+      const changes = [];
       const own = local.filter(t => shared.scope.platform === 'binary'
         ? String(t.account_id) === shared.scope.account && t.account_type === shared.scope.environment
         : String(t.accountId) === shared.scope.account && t.env === shared.scope.environment);
-      for (const t of own) if (!remote.some(r => r.id === t.id)) shared.publish(t).catch(() => {});
+      for (const t of own) if (!remoteIds.has(t.id)) shared.publish(t).catch(() => {});
       const all = new Map(own.map(t => [t.id, t]));
       for (const t of remote) {
         const saved = all.get(t.id);
@@ -180,11 +184,22 @@ export const db = {
           continue;
         }
         all.set(t.id, t);
-        await tx('trades', 'readwrite', (s) => {
-          if (s) return s.put(t);
-          return lsSet('nexus.trades', { ...lsGet('nexus.trades', {}), [t.id]: t });
-        });
+        if (!saved || JSON.stringify(saved) !== JSON.stringify(t)) changes.push(t);
       }
+      // The worker's fallback is a synchronous SQLite JSON blob. Write it once per sync.
+      if (changes.length) await tx('trades', 'readwrite', (s) => {
+        if (s) { for (const t of changes) s.put(t); return; }
+        const records = Object.assign(Object.create(null), lsGet('nexus.trades', {}));
+        for (const t of changes) {
+          const latest = records[t.id];
+          if (latest?.status && latest.status !== 'open' && t.status === 'open') {
+            all.set(t.id, latest);
+            continue;
+          }
+          records[t.id] = t;
+        }
+        lsSet('nexus.trades', records);
+      });
       return [...all.values()];
     } catch {
       return local;

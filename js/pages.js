@@ -151,7 +151,7 @@ function launchCard(c) {
       <button class="btn pw-start ${real ? 'real' : ''} ${run ? 'running' : ''}" data-act="start" type="button" ${run || (pending && remote.state!=='Paused') || !c.conn.connected ? 'disabled' : ''}>${run ? `<i class="led on"></i>Automation running` : pending ? (remote.state==='Paused'?'Resume':esc(remote.state)) : `${icon('play')}${real ? 'Start real automation' : 'Start automation'}`}</button>
       <button class="btn pw-stop" data-act="stop" type="button" ${run || pending ? '' : 'disabled'}>${icon('stop')}Stop</button>
     </div>
-    ${(() => { const w = remote?.active ? {tone:run?'ok':'warn',text:'VPS · '+remote.reason} : c.engine.waitReason?.(); return w ? `<div class="pw-why ${w.tone}" role="status"><i class="led"></i><span><b>Now:</b> ${esc(w.text)}</span></div>` : ''; })()}
+    ${(() => { const w = remote?.active ? {tone:run?'ok':'warn',text:'Server · '+remote.reason} : c.engine.waitReason?.(); return w ? `<div class="pw-why ${w.tone}" role="status"><i class="led"></i><span><b>Now:</b> ${esc(w.text)}</span></div>` : ''; })()}
     <div class="pw-telem">
       <div><span>Markets</span><b>${sum.markets}</b></div>
       <div><span>Setups / tick</span><b>${sum.specs}</b></div>

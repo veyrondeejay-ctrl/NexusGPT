@@ -69,7 +69,7 @@ function draw() {
   const users = pins.filter((p) => !p.admin && !p.demo).length, admins = pins.filter((p) => p.admin).length;
   box.innerHTML = `
     <div class="top"><div><h2>Admin settings</h2><p class="sub">${users} user PIN${users === 1 ? '' : 's'} · ${admins} admin${admins === 1 ? '' : 's'}. Only admin PINs see this page.</p></div></div>
-    <div class="panel"><a href="/api/vps-page/index.html" style="color:inherit;font-weight:700">VPS control ↗</a></div>
+    <div class="panel"><a href="/api/vps-page/index.html" style="color:inherit;font-weight:700">Server control ↗</a></div>
     ${inboxPanel()}
     ${statsPanel()}
     <div class="panel"><h3>Generate a PIN</h3><p class="cap">Give it the person's name. User PINs can trade but have no admin access, and each keeps the first Deriv, Capital.com and Bybit account it logs into.</p>

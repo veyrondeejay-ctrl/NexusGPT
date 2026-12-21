@@ -5,7 +5,7 @@ function ensureStyle(){if(!isAdmin()||document.getElementById('nx-lg-style'))ret
 export class LatencyGauge {
   constructor({getSample, label='Browser'}){this.getSample=getSample;this.label=label;this.samples=[];this.events=[];this.lastEvent=false;this.timer=null;this.root=null;this.onCopy=null}
   start(root){this.stop();if(!isAdmin()||!root)return;ensureStyle();this.root=root;this.draw();this.timer=setInterval(()=>{if(!isAdmin()||!this.root?.isConnected){this.stop();return}const v=this.getSample();
- const label=v?.label==='VPS'?'VPS':'Browser';
+ const label=v?.label==='Server'?'Server':'Browser';
  if(label!==this.label){this.samples=[];this.events=[];this.lastEvent=false;this.label=label}
  if(v?.rtt==null)this.samples=[];
  if(v?.rtt!=null&&Number.isFinite(Number(v.rtt)))this.samples.push({t:Date.now(),v:Number(v.rtt)});if(v?.event){const eventTime=typeof v.event==='number'?v.event:(!this.lastEvent?Date.now():null);if(eventTime&&this.events.at(-1)!==eventTime)this.events.push(eventTime)}this.lastEvent=!!v?.event;this.samples=this.samples.slice(-20);this.events=this.events.filter(t=>Date.now()-t<300000);this.draw()},15000);this.root.addEventListener('click',this.onCopy=e=>{if(e.target.closest('[data-lg-copy]'))this.copy()})}

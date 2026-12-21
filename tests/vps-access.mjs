@@ -21,7 +21,7 @@ for(const id of [null,'user','sim','expired','revoked','admin']){
   if(id!=='admin')assert.equal(r.data,'Not found');
  }
 }
-for(const path of ['index.html','deriv/index.html','capital/index.html'])assert.doesNotMatch(readFileSync(path,'utf8'),/href="\/vps|VPS control/i);
+for(const path of ['index.html','deriv/index.html','capital/index.html'])assert.doesNotMatch(readFileSync(path,'utf8'),/href="\/vps|(?:VPS|Server) control/i);
 globalThis.location={search:''};
 for(const account of [null,{unlocked:true,admin:false},{unlocked:true,admin:true,demo:true},{admin:true,unlocked:false}]){
  globalThis.window={nexusAccount:account};

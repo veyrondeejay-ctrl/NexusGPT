@@ -11,12 +11,19 @@ for(const file of readdirSync(root).filter(x=>/^[a-f0-9]{64}\.db$/.test(x))){
   const rows=JSON.parse(db.prepare('SELECT v FROM state WHERE k=?').get('nexus.log.v1')?.v||'[]');
   const market=rows.filter(e=>['market','ws'].includes(e.cat));
   if(!market.length) continue;
+  const saved=db.prepare("SELECT length(v) AS bytes FROM state WHERE k='nexus.trades'").get();
+  console.log('Binary ledger size',saved?.bytes||0);
   console.log('Recent binary connection events');
   for(const e of market.slice(-16))console.log(new Date(e.t).toISOString(),e.cat==='market'?'feed':'socket',summarize(e.msg),String(e.data?.code||'').replace(/[^a-zA-Z0-9_]/g,'').slice(0,24));
  }catch{console.log('Log unavailable')}finally{db?.close()}
 }
 globalThis.location=new URL('http://localhost/deriv/');
 globalThis.window=globalThis;
+const events=new EventTarget();
+globalThis.addEventListener=events.addEventListener.bind(events);
+globalThis.dispatchEvent=events.dispatchEvent.bind(events);
+globalThis.document={body:null,visibilityState:'visible',addEventListener(){}};
+
 const {MarketFeed}=await import('../../js/market.js');
 const {DerivSocket}=await import('../../js/ws.js');
 const original=DerivSocket.prototype.send;

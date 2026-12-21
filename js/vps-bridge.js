@@ -6,7 +6,7 @@ export function bridge(platform,selection,changed){
  async function request(body){
   const r=await fetch('/api/vps',{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'X-Nexus':'1','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(15000)});
   const data=await r.json().catch(()=>null);
-  if(!r.ok||!data?.instance)throw Error(data?.error||'VPS unavailable. No local automation started.');
+  if(!r.ok||!data?.instance)throw Error(data?.error||'Server unavailable. No local automation started.');
   return data[platform];
  }
  function show(j){
@@ -21,7 +21,7 @@ export function bridge(platform,selection,changed){
    link.style.cssText='position:fixed;z-index:9800;right:14px;bottom:calc(82px + env(safe-area-inset-bottom));background:#101b2b;color:#9bf5db;padding:9px 14px;border:1px solid #315a59;border-radius:24px;font:600 13px system-ui;text-decoration:none';
    document.body.append(link);
   }
-  if(link)link.textContent=j&&j.mode!=='stop'?'VPS · '+j.environment.toUpperCase()+' · '+j.state+' ↗':j?'VPS control ↗':'VPS · Check connection';
+  if(link)link.textContent=j&&j.mode!=='stop'?'Server · '+j.environment.toUpperCase()+' · '+j.state+' ↗':j?'Server control ↗':'Server · Check connection';
   changed();
  }
  async function refresh(){
@@ -38,7 +38,7 @@ export function bridge(platform,selection,changed){
    const j=await request();show(j);
    const {account,environment,settings}=selection();
    if(!account||!environment)throw Error('Connect your account first.');
-   if(j.mode!=='stop'&&!current())throw Error('Another account is active on the VPS. Stop that worker in VPS control first.');
+   if(j.mode!=='stop'&&!current())throw Error('Another account is active on the Server. Stop that worker in Server control first.');
    if(j.mode==='stop'&&action!=='start')return false;
    if(action==='start'&&j.mode==='start')return true;
    if(action==='start'&&j.mode==='pause')action='resume';
@@ -46,7 +46,7 @@ export function bridge(platform,selection,changed){
    if(['start','resume'].includes(action)){
     const s=action==='resume'?j.risk:settings;
     const risk=platform==='binary'?(s.smartStake?'Balance-based stake '+s.smartStakePct+'%, session stop '+s.smartStopPct+'%':'Base stake '+s.stake+', session stop '+s.stopLoss)+', daily limit '+s.dailyLossLimit:'Daily loss '+s.dailyLossPct+'%, base positions '+s.maxOpen+', risk % '+JSON.stringify(s.riskPct);
-    if(!confirm('Start automatic '+(environment==='demo'?'DEMO':'REAL MONEY')+' trading on VPS for '+platform+' '+account+'? '+risk+'. It continues after you disconnect.'))return true;
+    if(!confirm('Start automatic '+(environment==='demo'?'DEMO':'REAL MONEY')+' trading on the Server for '+platform+' '+account+'? '+risk+'. It continues after you disconnect.'))return true;
     body.confirmation=environment+' '+account;
    }
    if(String(selection().account)!==body.account||selection().environment!==environment)throw Error('Account changed. Try again.');
@@ -58,6 +58,6 @@ export function bridge(platform,selection,changed){
  }
  const state=()=>current()?(Date.now()-job.updatedAt>24000?'Heartbeat overdue':job.state):null;
  return {get reason(){return current()?(state()==='Heartbeat overdue'?state():job.info?.reason||state()):null},
- get sample(){return current()?{label:'VPS',rtt:['Running','Paused'].includes(state())?job.info?.ping:null,event:state()==='Reconnecting'}:null},
+ get sample(){return current()?{label:'Server',rtt:['Running','Paused'].includes(state())?job.info?.ping:null,event:state()==='Reconnecting'}:null},
  enabled,command,get active(){return current()},get running(){return state()==='Running'&&job.mode==='start'},get state(){return state()}};
 }

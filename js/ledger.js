@@ -19,7 +19,8 @@ export class Ledger extends Emitter {
       const live = current.get(all[i].id);
       if (live && live.status !== 'open' && all[i].status === 'open') all[i] = live;
     }
-    for (const t of current.values()) if (!all.some(x => x.id === t.id)) all.push(t);
+    const loaded = new Set(all.map(t => t.id));
+    for (const t of current.values()) if (!loaded.has(t.id)) all.push(t);
     all.sort((a, b) => String(a.placed_at).localeCompare(String(b.placed_at)));
     this.trades = all;
     this.byId = new Map(all.map((t) => [t.id, t]));

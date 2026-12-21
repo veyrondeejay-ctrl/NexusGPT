@@ -12,7 +12,7 @@ async function api(path,body){
  const r=await fetch('/api/'+path,{method:body?'POST':'GET',cache:'no-store',signal:AbortSignal.timeout(18000),headers:{'X-Nexus':'1','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
  if([401,403].includes(r.status)){document.body.replaceChildren();location.replace('/');throw Error('Access denied');}
  const result=await r.json().catch(()=>null);
- if(!r.ok||!result)throw Error(result?.error||'VPS unavailable. Check your connection and PIN.');
+ if(!r.ok||!result)throw Error(result?.error||'Server unavailable. Check your connection and PIN.');
  return result;
 }
 async function command(platform,action){
@@ -23,7 +23,7 @@ async function command(platform,action){
   const job=current[platform];
   const body={platform,action,run:job.run};
   if(action==='resume'){
-   if(!confirm('Resume automatic '+(job.environment==='demo'?'DEMO':'REAL MONEY')+' trading on '+job.account+' with the original VPS settings?'))return;
+   if(!confirm('Resume automatic '+(job.environment==='demo'?'DEMO':'REAL MONEY')+' trading on '+job.account+' with the original Server settings?'))return;
    body.confirmation=job.environment+' '+job.account;
   }
 
@@ -32,8 +32,8 @@ async function command(platform,action){
  finally{busy=false;await refresh();}
 }
 function render(data){
- if(!data?.instance)throw Error('VPS control service not installed.');
- host.textContent='VPS '+data.instance+' · '+new Date().toLocaleTimeString();
+ if(!data?.instance)throw Error('Server control service not installed.');
+ host.textContent='Server '+data.instance+' · '+new Date().toLocaleTimeString();
  const cards=[];
  for(const [p,[name,slug]] of Object.entries(platforms)){
   const j=data[p],m=j.info||{},running=j.mode!=='stop',paused=j.mode==='pause';
@@ -53,7 +53,7 @@ function render(data){
   }
   if(running && seconds<=20){
    const detail=document.createElement('p');
-   detail.textContent=[m.reason,Number.isFinite(m.ping)?'VPS round trip '+m.ping+' ms':null].filter(Boolean).join(' · ');
+   detail.textContent=[m.reason,Number.isFinite(m.ping)?'Server round trip '+m.ping+' ms':null].filter(Boolean).join(' · ');
    card.insertBefore(detail,find('small'));
   }
   const stats=m.analysis;
@@ -71,7 +71,7 @@ function render(data){
     if(action!=='stop')return command(p,action);
     const dialog=document.createElement('dialog');
     dialog.style.cssText='max-width:min(400px,90vw);color:white;background:#121a26;border:1px solid #52637b;border-radius:16px';
-    dialog.innerHTML='<h2></h2><p>Open positions will stay open without VPS management.</p><footer><button>Cancel</button><button>Confirm stop</button></footer>';
+    dialog.innerHTML='<h2></h2><p>Open positions will stay open without Server management.</p><footer><button>Cancel</button><button>Confirm stop</button></footer>';
     dialog.querySelector('h2').textContent='Stop '+name+' · '+j.environment+'?';
     dialog.querySelector('button').onclick=()=>dialog.close();
     dialog.querySelector('button:last-child').onclick=()=>{dialog.close();if(current[p].run===j.run)command(p,action);};

@@ -690,7 +690,7 @@ document.addEventListener('wheel', (e) => {
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.id === 'display-ccy') fx.set(t.value);
-  if(t.id==='acct'&&vps.active){t.value=E.account.accountId;return toast('Stop your VPS session before switching accounts.','warn');}
+  if(t.id==='acct'&&vps.active){t.value=E.account.accountId;return toast('Stop your Server session before switching accounts.','warn');}
   if (t.id === 'acct') E.switchAccount(t.value).catch((err) => toast(err.message, 'loss'));
   if (t.dataset.mode) E.saveSettings({ modes: { ...E.s.modes, [t.dataset.mode]: t.checked } });
   if (t.dataset.risk) E.saveSettings({ riskPct: { ...E.s.riskPct, [t.dataset.risk]: Math.max(0.05, Math.min(5, Number(t.value))) } });
@@ -731,7 +731,7 @@ function pilotModel() {
   const closed = E.trades.filter((t) => t.status === 'closed').slice(-6).reverse().map((t) => ({ sym: E.markets.get(t.epic)?.name || t.epic, type: `${t.dir > 0 ? 'BUY' : 'SELL'} · ${t.mode || ''}`, by: (ORIGIN[t.origin] || ORIGIN.nexus)[1], byCls: OCLS[t.origin] || 'nexus', pl: t.pl }));
   return {
     logo: '/assets/engine-icon.webp', brand: 'CFDS', title: 'Nexus CFDs engine', env: SIM ? 'SIMULATOR' : E.signedIn ? `${(E.env || '').toUpperCase()} · ${E.account?.accountName || ''}` : 'Not linked', real: E.env === 'live',
-    state: st, stateText: vps.state?'VPS · '+vps.state:st === 'confirm' ? 'Asks first' : null, pl: dayPl, plLabel: "Today's P/L", stop: bal * E.s.dailyLossPct / 100, target: null,
+    state: st, stateText: vps.state?'Server · '+vps.state:st === 'confirm' ? 'Asks first' : null, pl: dayPl, plLabel: "Today's P/L", stop: bal * E.s.dailyLossPct / 100, target: null,
     stopHint: 'Stop: switch to Signals and close every open position',
     ctlNote: st === 'off' ? 'Link Capital.com first.' : st === 'run' ? 'Trading automatically. Pause keeps managing open positions but opens nothing new; Stop also closes them.' : st === 'confirm' ? 'Nexus asks you before each trade. Start = fully automatic.' : 'Paused — Nexus still watches the markets and manages open positions, but opens nothing new.',
     tel: [['Balance', money(s.balance)], ['W / L', `<em class="up">${w}</em><i>/</i><em class="down">${l}</em>`], ['Win rate', w + l ? `${Math.round((100 * w) / (w + l))}%` : '—'], ['Open', `${s.open}<i>/${E.positionLimit('SCALP')}</i>`]],

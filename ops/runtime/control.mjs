@@ -112,7 +112,7 @@ export async function control(req,res){
  if(started)res.setHeader('X-Nexus-Instance',instance);
  const reply=(code,v)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(v));};
  try{
-  if(!started)throw fail(503,'VPS service is offline');
+  if(!started)throw fail(503,'Server service is offline');
   const who=await liveAccount(req);
   if(!who?.rec.admin||who.rec.demo)throw fail(403,'Unlock with your Nexus admin PIN.');
   const owner=who.a.id;
@@ -148,5 +148,5 @@ export async function control(req,res){
    result[p]=j?.owner===owner?summary(j):{mode:'stop',state:'Stopped'};
   }
   reply(200,result);
- }catch(e){reply(e.status||500,{error:e.status?e.message:'Unable to update VPS. Check disk and server configuration.'});}
+ }catch(e){reply(e.status||500,{error:e.status?e.message:'Unable to update Server. Check disk and server configuration.'});}
 }
