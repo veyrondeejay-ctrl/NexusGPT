@@ -146,5 +146,8 @@ export default async function handler(req, res) {
     const takesList = decisions.filter((d) => d.action === 'TAKE').map((d) => d.id);
     const traceId = await traceLLM({ name: `Turbo AI · ${platform}`, messages, output: { ...j, nexus: { decisions, takes: takesList } }, start: t0, end: Date.now(), metadata: { ...meta, takes: takesList.length }, tags: [platform, takesList.length ? 'take' : 'skip'] });
     res.status(200).json({ ok: true, traceId, model: meta.model, latencyMs: Date.now() - t0, decisions, closes, summary: String(out.summary || '').slice(0, 240), usage: j.usage || null });
-  } catch (err) { sendError(res, err.name === 'TimeoutError' ? Object.assign(new Error('Turbo AI timed out'), { status: 504 }) : err); }
+  } catch (err) {
+    const timedOut = err.name === 'TimeoutError' || err.name === 'AbortError';
+    sendError(res, timedOut ? Object.assign(new Error('Turbo AI timed out'), { status: 504, code: 'TurboTimeout' }) : err);
+  }
 }

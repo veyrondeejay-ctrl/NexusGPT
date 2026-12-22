@@ -8,12 +8,22 @@ let logs = 0;
 const fakeProcess = new EventEmitter();
 const removeGuard = installProcessGuards(fakeProcess);
 assert.equal(isClientDisconnect(Object.assign(new Error('aborted'), { code: 'ECONNRESET' })), true);
+assert.equal(isClientDisconnect(Object.assign(new Error('write EPIPE'), { code: 'EPIPE' })), true);
 const oldWarn = console.warn; console.warn = () => { logs++; };
 fakeProcess.emit('unhandledRejection', Object.assign(new Error('aborted'), { code: 'ECONNRESET' }));
 console.warn = oldWarn; removeGuard();
 assert.equal(logs, 1, 'ECONNRESET unhandled rejection is handled without rethrowing');
 
 const server = createServer();
+let epipeDestroyed = false, epipeEnded = false, epipeWarnings = 0;
+const warnBeforeEpipe = console.warn; console.warn = () => { epipeWarnings++; };
+server.emit('clientError', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }), {
+  writable: true, destroy() { epipeDestroyed = true; }, end() { epipeEnded = true; },
+});
+console.warn = warnBeforeEpipe;
+assert.equal(epipeDestroyed, true, 'a broken client socket is destroyed without writing a second response');
+assert.equal(epipeEnded, false);
+assert.equal(epipeWarnings, 0, 'client EPIPE is not logged as a server error');
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const address = server.address();
 const disconnected = new Promise((resolve, reject) => {

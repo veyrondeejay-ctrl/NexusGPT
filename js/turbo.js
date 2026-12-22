@@ -1,3 +1,10 @@
+const isAITimeout = (e) => e?.name === 'TimeoutError' || e?.name === 'AbortError' || e?.status === 504 || e?.code === 'TurboTimeout' || /timed out/i.test(e?.message || '');
+const skipAI = (candidates, brain, error, started = Date.now()) => ({
+  ok: false, brain, error, latencyMs: Date.now() - started,
+  summary: `${brain} unavailable (${error}); no trade this round`,
+  decisions: candidates.map(c => ({ id: c.id, action: 'SKIP', confidence: 0, reason: `${brain} unavailable` })),
+});
+
 // Shared Turbo AI client for Nexus Binary (Deriv), CFDs (Capital.com) and Crypto (Bybit).
 // Two brains can drive Turbo: Groq (reasoning model, ~1-3 s) and Jev (TypeSafe multiple-choice via the Vercel AI
 // Gateway, sub-second). configured = at least one is available.
@@ -70,6 +77,7 @@ export async function askBoth(candidates, context = {}, onStage = () => {}) {
   const t0 = Date.now();
   let jev = null, jevErr = null;
   try { jev = await askJevDeriv(candidates, { ...context, mode: 'takeover' }, onStage); } catch (e) { jevErr = e; }
+  if (jev?.ok === false) { jevErr = Object.assign(new Error(jev.error || jev.summary || 'Jev unavailable'), { status: jev.status }); jev = null; }
   if (!jev) {
     onStage('groq');
     try {
@@ -92,6 +100,7 @@ export async function askBoth(candidates, context = {}, onStage = () => {}) {
   onStage('groq');
   try { g = await askGroq('deriv', shortlist, { ...context, jevPick, jevLatencyMs: jev.latencyMs }); }
   catch (e) {
+    if (isAITimeout(e)) return { ...skipAI(candidates, 'Turbo AI', e.message, t0), brain: 'groq', groqError: e.message, groqStatus: e.status };
     return { ...jev, brain: 'jev', groqError: e.message, groqStatus: e.status, groqRetryAfterSec: e.retryAfterSec, summary: `${jev.summary} — Groq unavailable (${e.message}), Jev decided alone`, decisions: jev.decisions.map((d) => ({ ...d, action: context.mode === 'takeover' || d.confidence >= 50 ? d.action : 'SKIP' })) };
   }
   const take = g.decisions.find((d) => d.action === 'TAKE');
@@ -131,7 +140,16 @@ export async function askJevDeriv(candidates, context = {}, onStage = () => {}) 
     if (!r.ok) throw Object.assign(new Error(j.error || `Jev failed (${r.status})`), { status: r.status, code: j.code });
     return j;
   })();
-  const a = await call;
+  let a;
+  try { a = await call; }
+  catch (e) {
+    const error = e?.message || 'Jev failed';
+    return { ...skipAI(top, 'Jev', error, t0), model: 'jev', brain: 'jev', jevError: error };
+  }
+  if (!a || typeof a !== 'object' || !a.answers?.pick) {
+    const error = 'Jev returned no usable answer';
+    return { ...skipAI(top, 'Jev', error, t0), model: 'jev', brain: 'jev', jevError: error };
+  }
   const out = jevResult(a, top, opt, t0);
   Object.assign(jevMemo, { sig, at: Date.now(), out });
   return out;
@@ -157,7 +175,9 @@ export async function askTurbo(platform, candidates, context, engine = 'groq', o
       groqPace.hasBudget() ? askGroq('deriv', candidates, context) : Promise.reject(new Error('Groq budget resting')),
       askGemini('deriv', compact, context),
     ]);
-    const available = results.filter(r => r.status === 'fulfilled').map(r => r.value);
+    const timeout = results.find(r => r.status === 'rejected' && isAITimeout(r.reason));
+    if (timeout) return { ...skipAI(candidates, 'Turbo AI', timeout.reason?.message || 'request timed out', start), brain: 'trio' };
+    const available = results.filter(r => r.status === 'fulfilled' && r.value?.ok !== false).map(r => r.value);
     const votes = new Map();
     for (const r of available) for (const d of r.decisions || []) if (d.action === 'TAKE') {
       const v = votes.get(d.id) || { count: 0, confidence: 0 }; v.count++; v.confidence += d.confidence || 0; votes.set(d.id, v);

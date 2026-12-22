@@ -17,7 +17,7 @@ const PORT = Number(process.env.PORT || 3000);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.mp3': 'audio/mpeg', '.woff': 'font/woff', '.bin': 'application/octet-stream' };
 
 export function isClientDisconnect(error) {
-  return !!error && (error.code === 'ECONNRESET' || error.code === 'ERR_STREAM_PREMATURE_CLOSE' || error.code === 'HPE_INVALID_EOF_STATE' || error.code === 'ABORT_ERR' || error.name === 'AbortError');
+  return !!error && (error.code === 'ECONNRESET' || error.code === 'EPIPE' || error.code === 'ERR_STREAM_PREMATURE_CLOSE' || error.code === 'HPE_INVALID_EOF_STATE' || error.code === 'ABORT_ERR' || error.name === 'AbortError');
 }
 
 export function installProcessGuards(proc = process) {
@@ -78,7 +78,8 @@ export function createServer() {
     }
   });
   server.on('clientError', (error, socket) => {
-    if (!isClientDisconnect(error)) console.warn('[nexus] HTTP client error:', error.message);
+    if (isClientDisconnect(error)) { socket.destroy(); return; }
+    console.warn('[nexus] HTTP client error:', error.message);
     if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
     else socket.destroy();
   });

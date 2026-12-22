@@ -21,6 +21,33 @@ test('Capital combined AI needs two independent close votes for a known position
   assert.equal(capitalConsensus([vote('jev', null, [{ id: 'unknown' }]), vote('gemini', null, [{ id: 'unknown' }])], candidates, positions).closes.length, 0);
 });
 
+test('Jev empty answers and timeouts become SKIP decisions without throwing', async () => {
+  const cands = [{ id: 'D1', market: 'Volatility 100', setup: 'Over 3', family: 'overunder', signal: 60, shadowN: 30, shadowWin: 0.6, breakeven: 0.55 }];
+  globalThis.window = { __jevApi: async () => ({}) };
+  try {
+    const empty = await askTurbo('deriv', cands, {}, 'jev');
+    assert.deepEqual(empty.decisions.map(x => x.action), ['SKIP']);
+    assert.match(empty.summary, /no usable answer/);
+    globalThis.window.__jevApi = async () => { throw Object.assign(new Error('Jev timed out'), { name: 'TimeoutError', status: 504 }); };
+    const timed = await askTurbo('deriv', cands, {}, 'jev');
+    assert.deepEqual(timed.decisions.map(x => x.action), ['SKIP']);
+    assert.match(timed.summary, /no trade this round/);
+  } finally { delete globalThis.window; }
+});
+
+test('Turbo timeout becomes SKIP even when Jev answered, without rejecting the decision loop', async () => {
+  const cands = [{ id: 'D1', market: 'Volatility 100', setup: 'Over 3', family: 'overunder', signal: 60, shadowN: 30, shadowWin: 0.6, breakeven: 0.55 }];
+  globalThis.window = {
+    __jevApi: async () => ({ answers: { pick: { choice: 'trade_1', probs: { trade_1: 0.65 } } }, ms: 2 }),
+    __turboApi: async () => { throw Object.assign(new Error('Turbo AI timed out'), { status: 504, code: 'TurboTimeout' }); },
+  };
+  try {
+    const result = await askTurbo('deriv', cands, { mode: 'takeover' }, 'both');
+    assert.deepEqual(result.decisions.map(x => x.action), ['SKIP']);
+    assert.match(result.summary, /no trade this round/);
+  } finally { delete globalThis.window; }
+});
+
 test('AI provider failures fail closed without throwing or stalling the decision loop', async () => {
   globalThis.window = { __turboApi: async () => { throw new Error('signal timed out'); } };
   try {
