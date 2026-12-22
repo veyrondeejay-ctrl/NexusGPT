@@ -4,7 +4,7 @@ export function bridge(platform,selection,changed){
  let job=null,seq=0,busy=false;
  const current=()=>!!job&&job.mode!=='stop'&&job?.account===String(selection().account)&&job?.environment===selection().environment;
  async function request(body){
-  const r=await fetch('/api/vps',{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'X-Nexus':'1','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(15000)});
+  const r=await fetch('/api/vps',{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'X-Nexus':'1','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(30000)});
   const data=await r.json().catch(()=>null);
   if(!r.ok||!data?.instance)throw Error(data?.error||'Server unavailable. No local automation started.');
   return data[platform];
@@ -53,7 +53,14 @@ export function bridge(platform,selection,changed){
    show(await request(body));
 
    return true;
-  }catch(e){alert(e.message);return true;}
+  }catch(e){
+   if(e.name==='TimeoutError'||e.name==='AbortError'){
+    // A timed-out POST may still have reached the VPS. Refresh status, but never replay the command.
+    await refresh();
+    alert('The VPS control endpoint did not respond within 30 seconds. The command may still have completed. Check the Server status before trying again.');
+   }else alert(e.message);
+   return true;
+  }
   finally{busy=false;}
  }
  const state=()=>current()?(Date.now()-job.updatedAt>24000?'Heartbeat overdue':job.state):null;
