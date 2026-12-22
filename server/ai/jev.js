@@ -22,6 +22,15 @@ const optionsStyle = (qs) => Object.fromEntries(Object.entries(qs).map(([k, q]) 
 // Choice criteria must be described in words; Nexus sometimes sends option names only.
 const tidy = (questions) => Object.fromEntries(Object.entries(questions).map(([k, q]) => [k, q?.type === 'choice' && q.criteria && !Array.isArray(q.criteria)
   ? { ...q, criteria: Object.fromEntries(Object.entries(q.criteria).map(([o, d]) => [o, typeof d === 'string' && d ? d : o === 'none' ? 'none of the options is good enough' : `option ${o}`])) } : q]));
+const hasUsableAnswer = (questions, response) => Object.entries(questions).some(([qid, q]) => {
+  const a = (response?.answers || response?.decisions || response)?.[qid] || {};
+  const choice = a.choice ?? a.value ?? a.answer ?? a.winner ?? a.selected;
+  const opts = Object.keys(q.criteria || {});
+  let probs = a.probabilities || a.probs || a.scores || a.distribution || a.options || {};
+  if (Array.isArray(probs)) probs = Object.fromEntries(opts.map((o, i) => [o, Number(probs[i]) || 0]));
+  const total = opts.reduce((sum, option) => sum + (Number(probs[option]) || 0), 0);
+  return opts.includes(choice) || total > 0;
+});
 // Speed-ups that keep your key order: remember which route answered for each key (so the next call goes
 // straight there instead of re-trying refused paths), and skip a key that was refused (401/402/403) for
 // 10 minutes. Warm function instances keep this between calls.
@@ -53,7 +62,13 @@ export default async function handler(req, res) {
       const body = { ...(model ? { model } : {}), state: payload.state, questions: alt ? optionsStyle(payload.questions) : payload.questions };
       r = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(6000), headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', ...(url.includes('openrouter') ? { 'HTTP-Referer': 'https://nexusbyprompt.netlify.app', 'X-Title': 'Nexus' } : {}) }, body: JSON.stringify(body) });
       j = await r.json().catch(() => ({}));
-      if (r.ok) { bestRoute.set(key, { url, alt }); deadKey.delete(key); break; }
+      if (r.ok) {
+        if (hasUsableAnswer(questions, j)) { bestRoute.set(key, { url, alt }); deadKey.delete(key); break; }
+        if (bestRoute.get(key)?.url === url) bestRoute.delete(key);
+        note({ message: 'Jev returned no usable answer' }, 502, url);
+        lastKey = { key, dead: false };
+        continue; // a 200 with an empty/malformed body is still a failed route; try the next one
+      }
       if (bestRoute.get(key)?.url === url) bestRoute.delete(key);
       note(j, r.status, url);
       lastKey = { key, dead: false };

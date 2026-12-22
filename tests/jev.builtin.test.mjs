@@ -32,6 +32,21 @@ await t('built-in key present and server-side only', async () => {
 });
 await t('Jev reports configured with nothing set up', async () => { const r = await (await realFetch(`${base}/api/ai/jev`)).json(); assert.equal(r.configured, true); });
 await t('Jev answers using the built-in key', async () => { auths.length = 0; const r = await post(); assert.equal(r.status, 200); assert.equal(r.json.answers.pick.choice, 'trade_1'); assert.deepEqual(auths, [`Bearer ${BUILTIN.AI_GATEWAY_API_KEY}`]); });
+await t('a successful but empty Jev response falls through to the alternate gateway route', async () => {
+  const { _resetSticky } = await import('../server/ai/jev.js'); _resetSticky();
+  const prev = globalThis.fetch, urls = [];
+  globalThis.fetch = async (url, opts = {}) => {
+    if (String(url).startsWith('http://localhost')) return realFetch(url, opts);
+    urls.push(String(url));
+    if (urls.length === 1) return new Response('{}', { status: 200 });
+    return new Response(JSON.stringify({ answers: { pick: { choice: 'trade_2', probabilities: { trade_1: 0.2, trade_2: 0.8 } } } }), { status: 200 });
+  };
+  try {
+    const r = await post();
+    assert.equal(r.status, 200); assert.equal(r.json.answers.pick.choice, 'trade_2');
+    assert.deepEqual(urls, ['https://ai-gateway.vercel.sh/v1/evaluate', 'https://ai-gateway.vercel.sh/typesafe/v1/systemone']);
+  } finally { globalThis.fetch = prev; }
+});
 await t('a bad key saved in the browser is tried, rejected, then the built-in key answers', async () => {
   auths.length = 0; const r = await post(`nexus_x0=${seal({ jev: 'vck_old_bad_key_0000000000' })}`);
   assert.equal(r.status, 200); assert.deepEqual(auths, ['Bearer vck_old_bad_key_0000000000', `Bearer ${BUILTIN.AI_GATEWAY_API_KEY}`]);
