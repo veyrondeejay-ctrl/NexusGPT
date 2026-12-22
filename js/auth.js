@@ -16,7 +16,7 @@ async function api(path, { method = 'GET', body } = {}) {
       method, credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-Nexus': '1' },
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(['/auth/token', '/auth/pat', '/deriv/accounts'].includes(path.split('?')[0]) ? 45000 : 20000),
     });
   } catch (e) {
     if (e.name === 'TimeoutError' || e.name === 'AbortError') throw Object.assign(new Error('The Nexus server took too long to answer (Deriv may be slow). Press "Try again".'), { status: 504, code: 'Timeout' });

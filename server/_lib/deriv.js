@@ -3,16 +3,30 @@ export const APP_ID = '34ev3fQ2Pzu1MnaQtHvuf'; // Deriv-App-ID for API-token (PA
 export const OAUTH_APP_ID = '347DaO3F6bSt59XyHp7JP'; // OAuth client_id for "Sign in with Deriv"
 export const API = 'https://api.derivws.com';
 export const TOKEN_URL = 'https://auth.deriv.com/oauth2/token';
-const TIMEOUT_MS = 8000;
+export const DERIV_TIMEOUT_MS = 20_000;
+const RETRY_DELAY_MS = 250;
+const timeoutError = () => Object.assign(new Error(`Deriv did not respond within ${DERIV_TIMEOUT_MS / 1000}s. Try again in a moment.`), { status: 504, code: 'DerivTimeout' });
 
-// Every call to Deriv has a time limit so a slow Deriv never leaves Nexus waiting forever.
-export async function timedFetch(url, opts = {}) {
-  try {
-    return await fetch(url, { ...opts, signal: AbortSignal.timeout(TIMEOUT_MS) });
-  } catch (e) {
-    if (e.name === 'TimeoutError' || e.name === 'AbortError') throw Object.assign(new Error(`Deriv did not respond within ${TIMEOUT_MS / 1000}s. Try again in a moment.`), { status: 504, code: 'DerivTimeout' });
-    throw Object.assign(new Error(`Could not reach Deriv: ${e.message}`), { status: 502, code: 'DerivUnreachable' });
+// Bound each outbound call. Retry one timed-out GET only; never replay a POST that might
+// create an OTP or otherwise have side effects. The delay is async and does not block Node.
+export async function timedFetch(url, opts = {}, timeoutMs = DERIV_TIMEOUT_MS) {
+  const method = String(opts.method || 'GET').toUpperCase();
+  const attempts = method === 'GET' ? 2 : 1;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
+    try { return await fetch(url, { ...opts, signal }); }
+    catch (e) {
+      const timedOut = e.name === 'TimeoutError' || e.name === 'AbortError';
+      if (timedOut && attempt + 1 < attempts && !opts.signal?.aborted) {
+        await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+        continue;
+      }
+      if (timedOut) throw timeoutError();
+      throw Object.assign(new Error(`Could not reach Deriv: ${e.message}`), { status: 502, code: 'DerivUnreachable' });
+    }
   }
+  throw timeoutError();
 }
 
 export async function refreshOAuth(session) {

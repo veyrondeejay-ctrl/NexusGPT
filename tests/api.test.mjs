@@ -6,6 +6,7 @@ const { createServer } = await import('../tools/devserver.mjs');
 
 const realFetch = globalThis.fetch;
 const calls = [];
+let hangCalls = 0;
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
   if (u.startsWith('http://localhost')) return realFetch(url, opts);
@@ -18,7 +19,7 @@ globalThis.fetch = async (url, opts = {}) => {
   }
   const auth = opts.headers?.Authorization;
   if (u.endsWith('/trading/v1/options/accounts')) {
-    if (auth === 'Bearer HANG-TOKEN-1') return new Promise((_, rej) => opts.signal?.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'TimeoutError' }))));
+    if (auth === 'Bearer HANG-TOKEN-1') { hangCalls++; throw Object.assign(new Error('simulated request timeout'), { name: 'TimeoutError' }); }
     if (auth === 'Bearer EXPIRED') return J(401, { errors: [{ status: 401, code: 'Unauthorized', message: 'expired' }] });
     if (auth === 'Bearer PAT-OK-123456' && opts.headers['Deriv-App-ID'] !== '34ev3fQ2Pzu1MnaQtHvuf') return J(401, { errors: [{ message: 'Deriv-App-ID header is required for PAT tokens' }] });
     return J(200, { data: [{ account_id: 'DOT90000635', balance: 976.96, currency: 'USD', account_type: 'demo', status: 'active', group: 'row' }] });
@@ -86,7 +87,8 @@ await t('Deriv not responding → clear 504 instead of hanging forever', async (
   jar = [`nexus_s0=${seal({ kind: 'pat', at: 'HANG-TOKEN-1', remember: true })}`];
   const t0 = Date.now();
   const a = await req('/api/deriv/accounts');
-  assert.equal(a.status, 504); assert.match(a.json.error, /did not respond/);
+  assert.equal(a.status, 504); assert.match(a.json.error, /did not respond within 20s/);
+  assert.equal(hangCalls, 2, 'timed-out safe GET is retried once, not indefinitely');
   assert.ok(Date.now() - t0 < 12000);
 });
 srv.close();
