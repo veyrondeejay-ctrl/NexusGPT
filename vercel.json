@@ -8,5 +8,7 @@
       "source": "/vps/:path*",
       "destination": "https://74-50-81-213.sslip.io/api/vps-page/:path*"
     }
-  ]
+  ],
+  "buildCommand": "mkdir -p nexus-public && cp -R assets capital crypto css deriv js index.html nexus-public/ && for f in privacy.html terms.html manifest.webmanifest; do if [ -f \"$f\" ]; then cp \"$f\" nexus-public/; fi; done",
+  "outputDirectory": "nexus-public"
 }
