@@ -671,7 +671,7 @@ document.addEventListener('click', async (e) => {
       finally { closingAll = false; dirty = true; }
       toast(`${sent}/${ids.length} close requests sent`, sent === ids.length ? 'win' : 'warn');
     }
-    if(t.hasAttribute('data-journal'))return journal(dayKey(),latestCapital,(rows,date)=>exportCSV('stats',rows,date));
+    if(t.hasAttribute('data-journal'))return journal(dayKey(),latestCapital,(rows,date)=>exportCSV('stats',rows,date),()=>E.trades.filter(t=>E.signedIn&&t.env===E.env&&t.accountId===E.account?.accountId));
     if(t.hasAttribute('data-daycsv')||t.dataset.csv){
       if(t.dataset.csv==='candidates')return exportCSV('candidates');
       const rows=await latestCapital(),date=dayKey();

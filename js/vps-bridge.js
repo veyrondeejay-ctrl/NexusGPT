@@ -5,10 +5,21 @@ export function bridge(platform,selection,changed){
  let job=null,seq=0,busy=false,polling=false;
  const current=()=>!!job&&job.mode!=='stop'&&job?.account===String(selection().account)&&job?.environment===selection().environment;
  async function request(body){
-  const r=await fetch('/api/vps',{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'X-Nexus':'1','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(30000)});
-  const data=await r.json().catch(()=>null);
-  if(!r.ok||!data?.instance)throw Error(data?.error||'Server unavailable. No local automation started.');
-  return data[platform];
+  for(let attempt=0;attempt<2;attempt++){
+   let r,data;
+   try{
+    r=await fetch('/api/vps',{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'X-Nexus':'1','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(body?30000:8500)});
+    data=await r.json().catch(()=>null);
+   }catch(e){
+    if(body)throw Object.assign(Error('Command status unknown'),{name:'AbortError'});
+    if(attempt)throw Error('Server status timed out. No command was sent. Check the Server connection and retry.');
+   }
+   if(r?.ok&&data?.instance&&data[platform]?.mode)return data[platform];
+   if(data?.error)throw Error(data.error);
+   if(body)throw Object.assign(Error('Command status unknown'),{name:'AbortError'});
+   if(attempt||[401,403].includes(r?.status))throw Error('Server status failed (HTTP '+r.status+'). No command was sent. '+([401,403].includes(r.status)?'Unlock Nexus again.':'Check the Server connection.'));
+   await new Promise(resolve=>setTimeout(resolve,650));
+  }
  }
  function show(j){
   job=j;
@@ -59,7 +70,7 @@ export function bridge(platform,selection,changed){
    if(e.name==='TimeoutError'||e.name==='AbortError'){
     // A timed-out POST may still have reached the VPS. Refresh status, but never replay the command.
     try{show(await request())}catch{show(job?{...job,state:'Status unavailable',info:{}}:null)}
-    await ask('The server took too long to respond. Current status: '+(job?.state||'unknown')+'. Check before trying again.', 'notice');
+    await ask('The Server did not confirm the command. Current status: '+(job?.state||'unknown')+'. Check before trying again.', 'notice');
    }else await ask(e.message,'notice');
    return true;
   }

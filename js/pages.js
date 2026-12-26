@@ -59,7 +59,7 @@ async function binaryRows(c){
  return c.ledger.trades.filter(t=>!c.conn.connected || (String(t.account_id)===String(c.conn.account?.account_id)&&t.account_type===c.conn.type));
 }
 function dayReport(c,date,all=false){
- journal(date,async()=>{const active=await binaryRows(c);return all?c.ledger.trades:active},(rows,date)=>c.ledger.exportCSV({rows,date}));
+ journal(date,async()=>{const active=await binaryRows(c);return all?c.ledger.trades:active},(rows,date)=>c.ledger.exportCSV({rows,date}),()=>c.ledger.trades.filter(t=>all||!c.conn.connected||(String(t.account_id)===String(c.conn.account?.account_id)&&t.account_type===c.conn.type)));
 }
 const dashboard = {
   nav: 'Dashboard', eyebrow: 'Pit wall', title: 'Race Control', sub: 'Live account, engine and AI telemetry',
