@@ -5,7 +5,7 @@ export const TRADE_COLUMNS = [
   'role', 'origin', 'strategy', 'strategy_reason', 'ai_mode', 'ai_brain', 'ai_verdict', 'ai_confidence', 'ai_reason', 'window_id', 'quality', 'est_win_pct', 'breakeven_pct', 'est_edge_pct', 'ev_cons_pct', 'payout_profit_pct',
   'proof_status', 'proof_level', 'state_at_entry', 'proof_n', 'proof_win_pct', 'proof_lb_pct', 'lift_pts', 'sample_n',
   'session_pl_after', 'balance_after', 'contract_id', 'transaction_id', 'entry_spot', 'exit_spot', 'quote_to_buy_ms',
-  'device', 'nexus_version', 'settings_hash', 'settings',
+  'settlement_source', 'device', 'nexus_version', 'settings_hash', 'settings',
 ];
 
 // What a user PIN's CSV contains: their trades and results, none of Nexus's internal scoring.

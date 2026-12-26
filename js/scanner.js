@@ -14,6 +14,7 @@ import { ProofBook, zCorrected } from './proof.js';
 import { evaluateStrategies, STRATEGY_NAME } from './strategies.js';
 import { strategyGate } from './strategy-gate.js';
 import { sleep } from './util.js';
+import { parseQuote, choosePooled } from './quote-health.js';
 
 const SHADOW_MAX = 6000;
 const SHADOW_EVERY_TICKS = 3; // at most one shadow per setup every few ticks (independent-ish samples)
@@ -28,6 +29,8 @@ export class Scanner extends Emitter {
     this.payouts = new Map();      // `${symbol}|${specKey}` -> { ratio, at }
     this.specPayouts = new Map();  // specKey -> { ratio, at } (payouts are near-identical across markets)
     this.quoteFail = new Map();
+    this.quoteEpoch = 0; this.quoteCursor = 0; this.quoteRound = 0;
+    this.quoteHealth = { success: 0, failed: 0, lastSuccessAt: null, lastFailureAt: null, failure: null };
     this.tradeSocket = () => null;  // set by the app: the logged-in account's socket (account-specific prices)
     this.priceGap = { n: 0, sum: 0, recent: [] };
     this.seed = { state: 'idle', markets: 0, total: 0, outcomes: 0, ticks: 0 };
@@ -55,7 +58,7 @@ export class Scanner extends Emitter {
         this.shadowPending = this.shadowPending.filter((p) => next.families[p.spec?.family] !== false);
         log.info('scanner', `Scanning ${this.specs.length} contract setups per market`);
       }
-      if (prev && prev.stake !== next.stake) { this.payouts.clear(); this.specPayouts.clear(); log.info('scanner', 'Stake changed — refreshing live payouts'); }
+      if (prev && prev.stake !== next.stake) { this.quoteEpoch++; this.payouts.clear(); this.specPayouts.clear(); log.info('scanner', 'Stake changed — refreshing live payouts'); }
       if (prev && prev.proofWindow !== next.proofWindow) { this.proof.setWindow(next.proofWindow); this.proofMkt.setWindow(next.proofWindow); }
     });
     market.on('tick', ({ symbol, buf }) => this.onTick(symbol, buf));
@@ -93,7 +96,7 @@ export class Scanner extends Emitter {
 
   setAccount(type, currency) {
     if (this.stakeProbe.src !== 'account') setTimeout(() => this.runStakeProbe(), 15000); // re-measure at your account's prices
-    this.payouts.clear(); this.specPayouts.clear(); this.accuB.clear();
+    this.quoteEpoch++; this.payouts.clear(); this.specPayouts.clear(); this.accuB.clear(); this.quoteFail.clear(); this.unsupported.clear();
     log.info('scanner', 'Refreshing all payouts with your account\'s own prices');
     this.accountType = type;
     this.currency = currency || 'USD';
@@ -116,15 +119,15 @@ export class Scanner extends Emitter {
 
   ratioFor(symbol, spec) {
     if (spec.family === 'accu') {
-      const known = symbol ? !!this.accuBarrier(symbol, spec.growth) : [...this.accuB.keys()].some((k) => k.endsWith(`|${spec.growth}`));
+      const known = symbol ? !!this.accuBarrier(symbol, spec.growth) : [...this.accuB.entries()].some(([k,v]) => k.endsWith(`|${spec.growth}`) && Date.now()-v.at<PAYOUT_TTL_MS);
       const f = this.accuFills.get(spec.key); // what winning accumulators actually paid
       return { ratio: f && f.n >= 3 ? f.sum / f.n : spec.ratio, provisional: !known, learned: !!(f && f.n >= 3) };
     }
     const now = Date.now();
     const p = this.payouts.get(`${symbol}|${spec.key}`);
-    if (p && now - p.at < PAYOUT_TTL_MS) return { ratio: p.ratio, provisional: false };
+    if (p && now - p.at < PAYOUT_TTL_MS) return { ratio: p.ratio, provisional: false, quotedAt: p.at };
     const sp = this.specPayouts.get(spec.key);
-    if (sp && now - sp.at < PAYOUT_TTL_MS) return { ratio: sp.ratio, provisional: false, pooled: true };
+    if (sp && now - sp.at < PAYOUT_TTL_MS) return { ratio: sp.ratio, provisional: false, pooled: true, quotedAt: sp.at };
     return { ratio: provisionalRatio(spec), provisional: true };
   }
 
@@ -299,9 +302,7 @@ export class Scanner extends Emitter {
     const req = { proposal: 1, amount: stake, basis: 'stake', contract_type: spec.type, currency: this.currency, duration: spec.duration, duration_unit: 't', underlying_symbol: symbol };
     if (spec.barrier != null) req.barrier = String(spec.barrier);
     const r = await sock.send(req, { timeout: 10000 });
-    const p = r.proposal;
-    if (!p?.payout || !p?.ask_price) throw new Error('Empty proposal');
-    return { payout: Number(p.payout), ask: Number(p.ask_price), ratio: Number(p.payout) / Number(p.ask_price) };
+    return parseQuote(r.proposal);
   }
 
   // Keep live payouts fresh: first every setup type once (pooled), then signalling candidates per market.
@@ -312,12 +313,14 @@ export class Scanner extends Emitter {
     if (!sock?.isOpen || sock.limiter.used('trade') > 30) return;
     const now = Date.now();
     let target = null;
-    const firstSym = this.market.symbols[0]?.symbol;
+    const epoch = this.quoteEpoch, source = this.quoteSource;
+    const pool = () => choosePooled(this.specs, this.market.symbols.map(x=>x.symbol), (sym,type)=>this.market.supports(sym,type), this.specPayouts,this.quoteFail,now,PAYOUT_TTL_MS,this.quoteCursor);
+    if (++this.quoteRound % 3 === 0) target = pool();
     // Accumulator bands: one quote per market × growth rate.
     const growths = [...new Set(this.specs.filter((x) => x.family === 'accu').map((x) => x.growth))];
     this._accuTurn = !this._accuTurn; // alternate band lookups with option payout quotes
     for (const { symbol } of this.market.symbols) {
-      if (!growths.length || !this._accuTurn) break;
+      if (target || !growths.length || !this._accuTurn) break;
       if (!this.market.supports(symbol, 'ACCU')) continue;
       const g = growths.find((gr) => !this.accuBarrier(symbol, gr) && (this.quoteFail.get(`accu|${symbol}|${gr}`) || 0) < now);
       if (g != null) { this._quoting = true; try { await this._accuQuote(symbol, g); } finally { this._quoting = false; } return; }
@@ -338,14 +341,7 @@ export class Scanner extends Emitter {
       }
     }
     if (!target) {
-      for (const spec of this.specs) {
-        if (spec.family === 'accu') continue;
-        const sp = this.specPayouts.get(spec.key);
-        if ((!sp || now - sp.at > PAYOUT_TTL_MS) && (this.quoteFail.get(`*|${spec.key}`) || 0) < now) {
-          const sym = [...this.market.symbols].map((x) => x.symbol).find((y) => this.market.supports(y, spec.type)) || firstSym;
-          target = { symbol: sym, spec, pooled: true }; break;
-        }
-      }
+      target = pool();
     }
     if (!target) {
       for (const c of this.cands.values()) {
@@ -357,25 +353,31 @@ export class Scanner extends Emitter {
       }
     }
     if (!target?.symbol) return;
+    if (target.pooled) this.quoteCursor = target.next;
     this._quoting = true;
     const k = `${target.symbol}|${target.spec.key}`;
     try {
       const q = await this._quote(target.symbol, target.spec, this.settings.get().stake);
-      this.payouts.set(k, { ratio: q.ratio, at: Date.now(), src: this.quoteSource });
-      this.specPayouts.set(target.spec.key, { ratio: q.ratio, at: Date.now(), src: this.quoteSource });
+      if (epoch !== this.quoteEpoch || sock !== this.quoteSocket() || source !== this.quoteSource) return;
+      const at = Date.now();
+      this.payouts.set(k, { ratio: q.ratio, at, src: source });
+      this.specPayouts.set(target.spec.key, { ratio: q.ratio, at, src: source });
+      this.quoteHealth.success++; this.quoteHealth.lastSuccessAt = at;
       log.count('payout.quotes');
     } catch (e) {
+      if (epoch !== this.quoteEpoch || sock !== this.quoteSocket()) return;
+      this.quoteHealth.failed++; this.quoteHealth.lastFailureAt=Date.now(); this.quoteHealth.failure=String(e.code||e.name||'quote_error').slice(0,80);
       if (['ContractBuyValidationError', 'OfferingsValidationError', 'InputValidationFailed', 'ContractCreationFailure'].includes(e.code) || /not offered|not available|invalid/i.test(e.message)) {
         this.unsupported.add(k);
         log.info('scanner', `${target.symbol} ${target.spec.label} is not offered — skipped`, { code: e.code });
       } else log.debug('scanner', `Quote ${k} failed: ${e.message}`);
-      this.quoteFail.set(target.pooled ? `*|${target.spec.key}` : k, Date.now() + 30000);
+      this.quoteFail.set(k, Date.now() + 30000);
     } finally { this._quoting = false; }
   }
 
   // Read the accumulator band from a live quote (no trade is placed).
   async _accuQuote(symbol, growth) {
-    const sock = this.quoteSocket();
+    const sock = this.quoteSocket(), epoch = this.quoteEpoch;
     try {
       const r = await sock.send({ proposal: 1, amount: this.settings.get().accuStake, basis: 'stake', contract_type: 'ACCU', currency: this.currency, growth_rate: growth, underlying_symbol: symbol }, { timeout: 10000 });
       const p = r.proposal || {};
@@ -385,9 +387,11 @@ export class Scanner extends Emitter {
       if (!(b > 0) && Number(d.tick_size_barrier) > 0 && Number(d.tick_size_barrier) < 0.05) b = Number(d.tick_size_barrier);
       if (!(b > 0) && d.high_barrier != null && Number(p.spot) > 0) b = Math.abs(Number(d.high_barrier) - Number(p.spot)) / Number(p.spot);
       if (!(b > 0) || b > 0.05) throw new Error(`Unreadable accumulator band ${JSON.stringify({ pct: d.tick_size_barrier_percentage, tsb: d.tick_size_barrier, hb: d.high_barrier, spot: p.spot })}`);
+      if (epoch !== this.quoteEpoch || sock !== this.quoteSocket()) return;
       this.accuB.set(`${symbol}|${growth}`, { b, at: Date.now(), maxTicks: d.maximum_ticks, maxPayout: d.maximum_payout });
       log.count('accu.quotes');
     } catch (e) {
+      if (epoch !== this.quoteEpoch || sock !== this.quoteSocket()) return;
       log.debug('scanner', `Accumulator quote ${symbol} ${growth * 100}% failed: ${e.message}`, { code: e.code });
       this.quoteFail.set(`accu|${symbol}|${growth}`, Date.now() + (e.code === 'OfferingsValidationError' ? 600000 : 30000));
       if (/Unreadable/.test(e.message)) log.warn('scanner', e.message);
@@ -470,9 +474,9 @@ export class Scanner extends Emitter {
   proofBoard() {
     const rows = [];
     for (const spec of this.specs) {
-      const { ratio, provisional, pooled, learned } = this.ratioFor(this.market.symbols[0]?.symbol, spec);
+      const { ratio, provisional, pooled, learned, quotedAt } = this.ratioFor(this.market.symbols[0]?.symbol, spec);
       const st = this.proofFor(spec, provisional ? null : ratio);
-      rows.push({ key: spec.key, label: spec.label, family: FAMILY_LABEL[spec.family], ratio, provisional, payoutSource: provisional ? 'estimated' : spec.family === 'accu' ? (learned ? 'learned_accumulator' : 'accumulator_model') : pooled ? 'pooled_quote' : 'market_quote', profitPct: (ratio - 1) * 100, payoutOk: this.payoutOkFor(spec, ratio), ...st });
+      rows.push({ key: spec.key, label: spec.label, family: FAMILY_LABEL[spec.family], ratio, provisional, quotedAt, payoutSource: provisional ? 'estimated' : spec.family === 'accu' ? (learned ? 'learned_accumulator' : 'accumulator_model') : pooled ? 'pooled_quote' : 'market_quote', profitPct: (ratio - 1) * 100, payoutOk: this.payoutOkFor(spec, ratio), ...st });
     }
     const rank = { PROVEN: 0, PROVING: 1, NO_DATA: 2, REJECTED: 3 };
     return rows.sort((a, b) => (b.payoutOk - a.payoutOk) || rank[a.status] - rank[b.status] || b.netPerStake - a.netPerStake);
@@ -485,11 +489,11 @@ export class Scanner extends Emitter {
     for (const b of this.proofMkt.book.values()) {
       const [symbol, ...rest] = b.key.split('|'); const specKey = rest.join('|');
       const spec = this.specs.find((x) => x.key === specKey); if (!spec) continue;
-      const { ratio, provisional, pooled, learned } = this.ratioFor(symbol, spec);
+      const { ratio, provisional, pooled, learned, quotedAt } = this.ratioFor(symbol, spec);
       const st = this.proofFor(spec, provisional ? null : ratio, symbol);
       const own = this.proofMkt.stats(b.key, { minN: this.settings.get().proofMinTrades * 2, liveRatio: provisional ? null : ratio, z: this._zMkt, confirmN: this.settings.get().confirmTrades });
       if (own.n < 20) continue;
-      out.push({ key: b.key, symbol, label: spec.label, family: FAMILY_LABEL[spec.family], ratio, provisional, payoutSource: provisional ? 'estimated' : spec.family === 'accu' ? (learned ? 'learned_accumulator' : 'accumulator_model') : pooled ? 'pooled_quote' : 'market_quote', profitPct: (ratio - 1) * 100, payoutOk: this.payoutOkFor(spec, ratio), ...own, provenAny: st.proven });
+      out.push({ key: b.key, symbol, label: spec.label, family: FAMILY_LABEL[spec.family], ratio, provisional, quotedAt, payoutSource: provisional ? 'estimated' : spec.family === 'accu' ? (learned ? 'learned_accumulator' : 'accumulator_model') : pooled ? 'pooled_quote' : 'market_quote', profitPct: (ratio - 1) * 100, payoutOk: this.payoutOkFor(spec, ratio), ...own, provenAny: st.proven });
     }
     this._mb = out.sort((a, b) => (b.status === 'PROVEN') - (a.status === 'PROVEN') || b.netPerStake - a.netPerStake);
     this._mbAt = Date.now();

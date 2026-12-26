@@ -1,3 +1,4 @@
+import {validSettlement} from './settlement-time.js';
 import {latestForExport} from './export-snapshot.js';
 function panel(title){
  const d=document.createElement('dialog');
@@ -28,10 +29,10 @@ export const dayKey=(t=Date.now())=>{
  const d=new Date(t);
  return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 };
-export const dateOf=t=>t.closedAt||t.settled_at||t.openedAt||t.placed_at;
+export const dateOf=t=>t.closedAt||(t.status==='open'?(t.openedAt||t.placed_at):('account_type' in t?(validSettlement(t.settled_at,t.placed_at)?t.settled_at:null):t.settled_at||t.openedAt||t.placed_at));
 export function sessions(rows,date){
  const groups=new Map();
- for(const t of rows.filter(t=>dayKey(dateOf(t))===date).sort((a,b)=>new Date(dateOf(b))-new Date(dateOf(a)))){
+ for(const t of rows.filter(t=>dateOf(t)!=null&&dayKey(dateOf(t))===date).sort((a,b)=>new Date(dateOf(b))-new Date(dateOf(a)))){
   const key=JSON.stringify([t.account_type||t.env,t.account_id||t.accountId,t.session_id||t.sessionId||null,t.currency||"USD"]);
   if(!groups.has(key))groups.set(key,[]);
   groups.get(key).push(t);

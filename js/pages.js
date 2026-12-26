@@ -1,3 +1,6 @@
+import {learningReport,quoteCoverage} from './learning-report.js';
+import {validSettlement,needsSettlementReview} from './settlement-time.js';
+import {shared} from './shared.js';
 import {latestForExport} from './export-snapshot.js';
 import { evidenceStatus, evidenceRow, SHADOW_COLUMNS } from './evidence-report.js';
 import {journal,dayKey,sessions} from './nexus-ui.js';
@@ -208,7 +211,7 @@ function todayCard(c) {
   const type = c.conn.type || 'demo';
   const start = new Date(); start.setHours(0, 0, 0, 0);
   const from = Math.max(start.getTime(), todayReset.at(type));
-  const day = c.ledger.trades.filter((t) => t.status !== 'open' && (t.account_type || 'demo') === type && Date.parse(t.settled_at || t.placed_at) >= from);
+  const day = c.ledger.trades.filter((t) => t.status !== 'open' && (t.account_type || 'demo') === type && validSettlement(t.settled_at,t.placed_at) && Date.parse(t.settled_at) >= from);
   const net = day.reduce((a, t) => a + (Number(t.profit) || 0), 0);
   const w = day.filter((t) => t.profit > 0).length, l = day.filter((t) => t.profit < 0).length;
   const bySess = new Map();
@@ -756,10 +759,12 @@ const performance_ = {
     const trades = c.ledger.forAccount(perfAcct === 'all' ? null : perfAcct);
     const s = summarize(trades);
     const sync = c.engine.resultSync;
-    paint('p-sync', !c.conn.connected ? 'Connect the matching Deriv account to refresh results.' : sync.error
+    const currentScope=shared.scope||shared.viewScope, last=shared.lastTradeSync;
+    const cachedStatus=last?.scope===currentScope&&last?.at? ` · Last successful ledger sync: ${new Date(last.at).toLocaleString()} (${last.count} server rows)`:' · No confirmed ledger sync on this account yet';
+    paint('p-sync', (!c.conn.connected ? 'Connect the matching Deriv account to refresh results.' : sync.error
       ? `Broker result lookup failed: ${esc(sync.error)}. Retry above or download the debug report.`
-      : sync.at ? `Broker checked ${new Date(sync.at).toLocaleString('en-GB', { hour12: false })} · ${sync.matched} result(s) recovered from ${sync.pending} pending.`
-      : 'Broker results sync after connection; use Refresh broker results for older open rows.');
+      : sync.at ? `Broker checked ${new Date(sync.at).toLocaleString('en-GB', { hour12: false })} · ${sync.matched} result(s) recovered from ${sync.pending} pending. ${sync.timestampRepaired??0} timestamp(s) corrected; ${sync.timestampPending??0} awaiting verification.`
+      : 'Broker results sync after connection; use Refresh broker results for older open rows.') + esc(cachedStatus));
     paint('p-sum', [
       ['Net P/L', `<span class="${plCls(s.net)}">${money(s.net, { sign: true })}</span>`, `${s.count} settled · ${s.open} open${s.open ? ' · checking broker results' : ''}`],
       ['Win rate', s.count ? pct(s.winRate) : '—', s.count ? `95% range ${pct(s.ciLo, 0)}–${pct(s.ciHi, 0)}` : 'no settled trades'],
@@ -808,7 +813,7 @@ function exportShadow(c) {
   const type = c.scanner.proofBoard().map(r => evidenceRow(r, 'type'));
   const mkt = c.scanner.marketBoard(Infinity).map(r => evidenceRow(r, 'market'));
   download(`nexus-shadow_${stamp()}.csv`, toCSV([...type, ...mkt], SHADOW_COLUMNS));
-  c.toast(`Exported ${type.length + mkt.length} shadow records`, 'win');
+  c.toast(`Exported ${type.length + mkt.length} browser shadow records`, 'win');
 }
 
 function calTable(rows) {
@@ -917,7 +922,33 @@ const activity = {
   },
 };
 
-export const PAGES = { dashboard, scanner, manual, automation, performance: performance_, calendar, settings: settingsPage, activity };
+// Admin-only evidence dashboard; read-only, separate demo and real, no strategy changes.
+let learnAccount='demo';
+const learning = {
+  nav:'Learning Centre', eyebrow:'Research & diagnostics',title:'Learning Centre',sub:'Recent results, evidence quality, provider coverage and data integrity',
+  mount(el,c){
+    el.innerHTML=`<div class="row pf-bar"><div class="seg" id="lc-mode" style="grid-template-columns:repeat(2,1fr);min-width:200px"></div><span style="flex:1"></span><button class="btn sm" data-lc-refresh>Verify broker timestamps</button><button class="btn sm" data-lc-shadow>Shadow report CSV</button></div><div class="grid g4" id="lc-coverage"></div><div class="card" style="margin-top:12px"><h3>Quote and provider health</h3><div id="lc-health"></div></div><div id="lc-results"></div>`;
+    el.addEventListener('click',async e=>{
+      if(e.target.closest('[data-lc-mode]')){learnAccount=e.target.closest('[data-lc-mode]').dataset.lcMode;c.dirty();}
+      if(e.target.closest('[data-lc-shadow]'))exportShadow(c);
+      const b=e.target.closest('[data-lc-refresh]');
+      if(b){if(c.conn.type!==learnAccount)return c.toast('Connect the matching account first','warn');b.disabled=true;try{const r=await c.engine.refreshResults();c.toast(`Checked ${r.timestampChecked||0}; corrected ${r.timestampRepaired||0} timestamps`,'win')}catch(err){c.toast(err.message,'error')}finally{b.disabled=false;c.dirty()}}
+    });
+  },
+  update(c,paint){
+    paint('lc-mode',['demo','real'].map(k=>`<button data-lc-mode="${k}" class="${learnAccount===k?'on':''}">${k.toUpperCase()}</button>`).join(''));
+    const server=c.engine.remote?.metrics, q=server?.quoteCoverage||quoteCoverage([...c.scanner.proofBoard(),...c.scanner.marketBoard(Infinity)]);
+    const observed=server?.quoteCoverage?'Server':'Browser';
+    const metric=(name,value,sub='')=>`<div class="card tight"><div class="lbl">${name}</div><div class="med">${esc(value)}</div><div class="cap">${esc(sub)}</div></div>`;
+    paint('lc-coverage',metric('Shadow setups',q.total,observed+' snapshot'+(server?.quoteSnapshotAt?' · '+new Date(server.quoteSnapshotAt).toLocaleTimeString():''))+metric('Market quotes',q.market,'Current market-specific prices')+metric('Awaiting quote',q.estimated,'Estimates are not verified')+metric('Proof gate passed',q.ready,'Evidence, not guaranteed outcomes'));
+    const h=server?.quoteHealth||c.scanner.quoteHealth||{}, providers=server?.ai||Object.entries(c.engine.brainHealth||{}).map(([key,v])=>({key,ok:v?.ok,at:v?.at,text:v?.ok===false?'Last call failed':v?.ok?'Answered':'No recent answer'}));
+    paint('lc-health',`<p class="cap">Quote successes: ${h.success||0} · failures: ${h.failed||0} · last success: ${h.lastSuccessAt?esc(new Date(h.lastSuccessAt).toLocaleTimeString()):'not observed'} · last failure: ${esc(h.failure||'none observed')} · source: ${observed}</p><div class="table-wrap"><table><thead><tr><th>Provider</th><th>Latest response</th><th>State</th></tr></thead><tbody>${providers.map(a=>`<tr><td>${esc(a.key)}</td><td>${a.at?esc(new Date(a.at).toLocaleTimeString()):'—'}</td><td>${esc(a.text||'Unknown')}</td></tr>`).join('')}</tbody></table></div>`);
+    const reports=learningReport(c.ledger.trades,learnAccount);
+    const table=(title,rows,currency)=>`<div class="card" style="margin-top:12px"><h3>${title}</h3><div class="table-wrap"><table><thead><tr><th>Group</th><th class="num">Settled</th><th class="num">Win %</th><th class="num">Net (${esc(currency)})</th><th class="num">Return/stake</th><th>Sample</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.key)}</td><td class="num">${r.n}</td><td class="num">${r.win==null?'—':pct(r.win)}</td><td class="num ${plCls(r.net)}">${r.net.toFixed(2)}</td><td class="num">${r.roi==null?'—':pct(r.roi)}</td><td>${r.n<30?'Small sample':'Historical only'}</td></tr>`).join('')}</tbody></table></div></div>`;
+    paint('lc-results',reports.length?reports.map(r=>`<h3 style="margin-top:18px">${esc(learnAccount.toUpperCase())} · ${esc(r.currency)}</h3><div class="grid g4">${metric('Lifetime net',r.all.net.toFixed(2),r.all.n+' settled')}${metric('Last 24h net',r.recent.net.toFixed(2),r.recent.n+' dated settlements')}${metric('Observed drawdown',r.all.drawdown.toFixed(2),'Valid timestamps only')}${metric('Timestamp review',r.all.uncertain,'Broker verification needed')}</div>${table('Recent 24h · by contract family',r.recentFamily,r.currency)}${table('Lifetime · by AI origin',r.byOrigin,r.currency)}${table('Lifetime · by contract family',r.byFamily,r.currency)}${table('Lifetime · by version',r.byVersion,r.currency)}`).join(''):'<div class="empty">No settled contracts for this account mode.</div>');
+  }
+};
+export const PAGES = { dashboard, scanner, manual, automation, performance: performance_, learning, calendar, settings: settingsPage, activity };
 
 // ---------------------------------------------------------------- floating cockpit
 export function cockpitHTML(c) {

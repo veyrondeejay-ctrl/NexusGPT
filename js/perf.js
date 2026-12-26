@@ -1,3 +1,4 @@
+import {validSettlement} from './settlement-time.js';
 // Performance summaries — pure.
 import { wilson, maxDrawdown, round2 } from './stats.js';
 
@@ -8,7 +9,7 @@ export function summarize(trades) {
   const gross = wins.reduce((a, t) => a + t.profit, 0);
   const grossLoss = -losses.reduce((a, t) => a + t.profit, 0);
   const net = round2(settled.reduce((a, t) => a + t.profit, 0));
-  const ordered = [...settled].sort((a, b) => String(a.settled_at).localeCompare(String(b.settled_at)));
+  const ordered = settled.filter(t=>validSettlement(t.settled_at,t.placed_at)).sort((a, b) => String(a.settled_at).localeCompare(String(b.settled_at)));
   const ci = wilson(wins.length, settled.length);
   const staked = settled.reduce((a, t) => a + (t.stake || 0), 0);
   return {
@@ -64,7 +65,7 @@ export function calibration(signals) {
 export function dailyPL(trades) {
   const m = new Map();
   for (const t of trades) {
-    if (!t.settled_at || t.status === 'open') continue;
+    if (t.status === 'open' || !validSettlement(t.settled_at,t.placed_at) || !['demo','real'].includes(t.account_type)) continue;
     const d = new Date(t.settled_at);
     const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     if (!m.has(k)) m.set(k, { demo: 0, real: 0, demoN: 0, realN: 0 });

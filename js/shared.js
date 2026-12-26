@@ -81,7 +81,7 @@ export const shared = {
     if(this.tradeFlight?.scope===scope)return this.tradeFlight.promise;
     const flight={scope,promise:call(`trades?${new URLSearchParams(scope)}`, 'GET').then(r=>r.trades)};
     this.tradeFlight=flight;
-    try{return await flight.promise}finally{if(this.tradeFlight===flight)this.tradeFlight=null}
+    try{const rows=await flight.promise;if(scope===(this.scope||this.viewScope)&&Array.isArray(rows))this.lastTradeSync={scope,at:Date.now(),count:rows.length};return rows}finally{if(this.tradeFlight===flight)this.tradeFlight=null}
   },
   async publish(trade) {
     if (SIM || !this.scope) return;

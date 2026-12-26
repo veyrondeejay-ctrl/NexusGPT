@@ -29,7 +29,7 @@ setTimeout(() => lessons.summary('binary').catch(() => {}), 3000);
 addEventListener('nexus:learning', (e) => { if (e.detail.platform !== 'binary') return; const n = learningNote(e.detail); toast(n.text, n.kind); }); // the AI's learning status for the dashboard
 
 // Pages only admins see: how Nexus scans and decides, and its internal activity log.
-const ADMIN_PAGES = new Set(['scanner', 'activity']);
+const ADMIN_PAGES = new Set(['scanner', 'activity', 'learning']);
 const allowed = (k) => isAdmin() || !ADMIN_PAGES.has(k);
 
 const SIM = new URLSearchParams(location.search).has('sim');

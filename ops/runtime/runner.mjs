@@ -1,3 +1,4 @@
+import {quoteCoverage} from '../../js/quote-health.js';
 import {analyse} from './analysis.mjs';
 import {parentPort,workerData as d} from 'node:worker_threads';
 import {runtime,engines} from './env.mjs';
@@ -134,6 +135,7 @@ function feedProgress(feed){
  const count=feed.symbols.filter(({symbol})=>feed.buffers.has(symbol)).length;
  return 'Market feed '+feed.state+' · '+count+'/'+total+' histories loaded · '+pending.length+' pending';
 }
+let quoteSnapshot=null,quoteSnapshotAt=0;
 function beat(){
  const connected=binary?Boolean(conn.connected&&market.state==='live'&&e.reconciled):e.signedIn;
  const ready=Boolean(connected&&held()&&fresh());
@@ -166,6 +168,7 @@ function beat(){
      used:key==='groq'?pace.used():undefined};
    });
   }catch{delete info.ai}
+  try{if(!quoteSnapshot||Date.now()-quoteSnapshotAt>30000){quoteSnapshot=quoteCoverage([...scanner.proofBoard(),...scanner.marketBoard(Infinity)]);quoteSnapshotAt=Date.now()}info.quoteCoverage=quoteSnapshot;info.quoteSnapshotAt=quoteSnapshotAt;info.quoteHealth={...scanner.quoteHealth}}catch{}
   info.connection={account:conn.state,market:market.state,reconciled:e.reconciled,feedAgeMs:lastTick?Date.now()-lastTick:null,lease:held()};
   info.reason=state==='Running'?e.waitReason()?.text:
    state!=='Reconnecting'?state:!conn.connected?'Deriv account '+conn.state:

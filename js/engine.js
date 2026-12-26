@@ -1,3 +1,4 @@
+import { brokerSettlement, needsSettlementReview } from './settlement-time.js';
 // Trading engine: entry → burst while the window stays open → rotate after a loss.
 // Every decision is logged; every contract is recorded in the ledger.
 import { Emitter, uid, deviceGuess } from './util.js';
@@ -409,8 +410,9 @@ export class Engine extends Emitter {
       if (!r.cached) aiCalls.add('turbo', r.brain || brain, 'turbo');
       const mark = (who, ok, err, status) => { this.brainHealth[who] = { ok, at: Date.now(), err: err || null, keyProblem: status === 401 || /401|rejected|NoKey|not linked/i.test(err || '') }; };
       if (brain === 'jev' || brain === 'both') { if (r.jevError) mark('jev', false, r.jevError, r.jevStatus); else mark('jev', true); }
-      if (brain === 'groq' || (brain === 'both' && r.brain === 'both') || (brain === 'both' && r.brain === 'groq')) mark('groq', true);
-      if (brain === 'gemini' || brain === 'trio') mark('gemini', true);
+      if (brain === 'groq' && r.error) mark('groq', false, r.error, r.status);
+      else if (brain === 'groq' || (brain === 'both' && r.brain === 'both') || (brain === 'both' && r.brain === 'groq')) mark('groq', true);
+      if (brain === 'gemini' || brain === 'trio') mark('gemini', !r.error, r.error, r.status);
       if (brain === 'trio') for (const k of ['jev', 'groq', 'gemini']) mark(k, r.availableBrains?.includes(k), r.availableBrains?.includes(k) ? null : 'Unavailable this round');
       if (r.groqError) mark('groq', false, r.groqError);
       const who = r.brain || brain;
@@ -727,7 +729,9 @@ export class Engine extends Emitter {
     trade.status = profit > 0 ? 'won' : profit < 0 ? 'lost' : 'even';
     trade.exit_spot = poc.exit_spot ?? trade.exit_spot;
     trade.entry_spot = poc.entry_spot ?? trade.entry_spot;
-    trade.settled_at = new Date((poc.sell_time || poc.date_settlement || poc.exit_spot_time || Date.now() / 1000) * 1000).toISOString();
+    const settlement = brokerSettlement(poc, trade);
+    trade.settled_at = settlement?.at || new Date().toISOString();
+    trade.settlement_source = settlement?.source || 'observed'; // distinguish observation from confirmed broker time
     this.open.delete(String(trade.contract_id));
     trade._forgetContract?.();
     delete trade._forgetContract;
@@ -794,7 +798,7 @@ export class Engine extends Emitter {
   }
 
   async _reconcileHistory() {
-    const pending = this.ledger.open().filter(t => t.account_id === this.conn.account?.account_id && t.contract_id);
+    const pending = this.ledger.open().filter(t => String(t.account_id) === String(this.conn.account?.account_id) && t.account_type === this.conn.type && t.contract_id);
     if (!pending.length) return;
     let matched = 0, error = null;
     try {
@@ -803,7 +807,7 @@ export class Engine extends Emitter {
       for (const t of pending) {
         const x = byId.get(String(t.contract_id));
         if (!x || !Number.isFinite(Number(x.sell_price)) || !Number.isFinite(Number(x.buy_price))) continue;
-        this._settle(t, { profit: Number(x.sell_price) - Number(x.buy_price), sell_time: x.sell_time || x.expiry_time,
+        this._settle(t, { profit: Number(x.sell_price) - Number(x.buy_price), sell_time: x.sell_time, exit_spot_time: x.exit_spot_time, date_settlement: x.date_settlement,
           entry_spot: x.entry_spot, exit_spot: x.exit_spot });
         matched++;
       }
@@ -825,6 +829,29 @@ export class Engine extends Emitter {
     if (!this.conn.connected) throw new Error('Connect the Deriv account first');
     await this.ledger.load();
     await this._reconcileHistory();
+    // Read-only broker lookup, limited to the connected account and at most 15 rows per request.
+    // Do not replay settlements or alter P/L, risk counters, or learning records.
+    const account = String(this.conn.account?.account_id), type = this.conn.type, sock = this.conn.socket;
+    const rows = this.ledger.trades.filter(t => t.account_type === type && String(t.account_id) === account && t.contract_id && needsSettlementReview(t));
+    let repaired = 0, checked = 0;
+    for (const t of rows.slice(0,15)) {
+      if (!this.conn.connected || this.conn.socket !== sock || String(this.conn.account?.account_id) !== account || this.conn.type !== type) break;
+      if (sock.limiter && sock.limiter.used('trade') >= 30) break;
+      try {
+        const r=await sock.send({proposal_open_contract:1,contract_id:Number(t.contract_id)},{timeout:5000});
+        if(this.conn.socket!==sock || String(this.conn.account?.account_id)!==account || this.conn.type!==type) break;
+        checked++;
+        const p=r.proposal_open_contract;
+        if(!p || String(p.contract_id)!==String(t.contract_id) || !(p.is_sold===1||p.is_sold==='1'||p.is_sold===true||['won','lost','sold'].includes(String(p.status).toLowerCase())))continue;
+        const time=brokerSettlement(p,t);
+        const live=this.ledger.byId.get(t.id);
+        if(time && live && needsSettlementReview(live)) {
+          this.ledger.update({...live,settled_at:time.at,settlement_source:time.source}); repaired++;
+        }
+      } catch { checked++; }
+    }
+    this.resultSync={...this.resultSync,at:Date.now(),timestampChecked:checked,timestampRepaired:repaired,timestampPending:rows.length-repaired};
+    this.emit('change');
     return this.resultSync;
   }
 
