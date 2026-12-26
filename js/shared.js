@@ -74,7 +74,15 @@ export const shared = {
     if (this.leaseConflict) throw new Error('Automation is active on another device. This device is view only.');
     throw new Error(this.lastError || 'Trade sync unavailable — the controller lease could not be renewed.');
   },
-  async trades() { const scope=this.scope||this.viewScope;return scope ? (await call(`trades?${new URLSearchParams(scope)}`, 'GET')).trades : []; },
+  async trades() {
+    const scope=this.scope||this.viewScope;
+    if(!scope)return [];
+    // Dashboard polling and export refreshes share one in-flight request per account.
+    if(this.tradeFlight?.scope===scope)return this.tradeFlight.promise;
+    const flight={scope,promise:call(`trades?${new URLSearchParams(scope)}`, 'GET').then(r=>r.trades)};
+    this.tradeFlight=flight;
+    try{return await flight.promise}finally{if(this.tradeFlight===flight)this.tradeFlight=null}
+  },
   async publish(trade) {
     if (SIM || !this.scope) return;
     if (this.scope.platform === 'binary' ? String(trade.account_id) !== this.scope.account || trade.account_type !== this.scope.environment : String(trade.accountId) !== this.scope.account || trade.env !== this.scope.environment) return;

@@ -1,3 +1,4 @@
+import {latestForExport} from './export-snapshot.js';
 function panel(title){
  const d=document.createElement('dialog');
  d.setAttribute('aria-label',title);
@@ -96,10 +97,11 @@ export function journal(date,read,save,cached=()=>[]){
   const local=()=>sessions(cached(),key);
   draw(local(),'Checking for updates…');
   try{
-   const groups=sessions(await read(),key);
+   const snapshot=download?await latestForExport(read,cached):{rows:await read(),fresh:true};
+   const groups=sessions(snapshot.rows,key);
    if(seq!==current||!d.open)return;
-   draw(groups,'');
-   if(download&&groups.length)save(groups.flat(),key);
+   draw(groups,snapshot.fresh?'':'Sync pending. Export uses the saved transactions only.');
+   if(download&&groups.length)save(groups.flat(),key,!snapshot.fresh);
   }catch{if(seq===current)draw(local(),'Sync unavailable. Showing saved trades only. Refresh before downloading.')}
  }
  input.onchange=refresh.onclick=()=>update();csv.onclick=()=>update(true);update();

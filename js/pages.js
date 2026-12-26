@@ -1,3 +1,4 @@
+import {latestForExport} from './export-snapshot.js';
 import { evidenceStatus, evidenceRow, SHADOW_COLUMNS } from './evidence-report.js';
 import {journal,dayKey,sessions} from './nexus-ui.js';
 import {lastResults} from './vps-bridge.js';
@@ -55,12 +56,18 @@ const REASON = {
 const BLOCK = { ai_rejected: 'The AI reviewed it and said no', accu_open: 'Accumulator already open on that market', low_payout: 'Payout dropped below your minimum', slots_full: 'All contract slots busy', stop_loss_room: 'Stake would breach stop loss', max_trades: 'Session trade limit', session_stopped: 'Session stopped', fresh_payout_gate: 'Fresh quote no longer beats the proven record', api_error: 'Deriv rejected the request' };
 
 // ---------------------------------------------------------------- dashboard (pit wall)
+const binaryScope = c => JSON.stringify([c.conn.account?.account_id, c.conn.type]);
+const savedBinary = c => c.ledger.trades.filter(t=>c.conn.account?.account_id != null && String(t.account_id)===String(c.conn.account.account_id)&&t.account_type===c.conn.type);
 async function binaryRows(c){
+ const scope=binaryScope(c);
  await c.ledger.load(true);
- return c.ledger.trades.filter(t=>!c.conn.connected || (String(t.account_id)===String(c.conn.account?.account_id)&&t.account_type===c.conn.type));
+ if(scope!==binaryScope(c)) throw Error('Account changed');
+ return savedBinary(c);
 }
 function dayReport(c,date,all=false){
- journal(date,async()=>{const active=await binaryRows(c);return all?c.ledger.trades:active},(rows,date)=>c.ledger.exportCSV({rows,date}),()=>c.ledger.trades.filter(t=>all||!c.conn.connected||(String(t.account_id)===String(c.conn.account?.account_id)&&t.account_type===c.conn.type)));
+ const scope=binaryScope(c);
+ const cached=()=>scope===binaryScope(c)?(all?c.ledger.trades:savedBinary(c)):[];
+ journal(date,async()=>{await binaryRows(c);return cached()},(rows,date,stale)=>c.ledger.exportCSV({rows,date,cached:stale}),cached);
 }
 const dashboard = {
   nav: 'Dashboard', eyebrow: 'Pit wall', title: 'Race Control', sub: 'Live account, engine and AI telemetry',
@@ -83,7 +90,12 @@ const dashboard = {
     el.addEventListener('click', (e) => onLinkClick(e, window.nexus));
     el.addEventListener('click', async (e) => {
       if(e.target.closest('[data-today-csv]')){
-        try{const date=dayKey(),rows=sessions(await binaryRows(c),date).flat();if(rows.length)c.ledger.exportCSV({rows,date});else c.toast('No transactions today','warn')}catch{c.toast('Sync failed. Try again.','error')}return;
+        const scope=binaryScope(c),date=dayKey();
+        const snap=await latestForExport(()=>binaryRows(c),()=>scope===binaryScope(c)?savedBinary(c):[]);
+        if(scope!==binaryScope(c))return c.toast('Account changed. Retry the export.','warn');
+        const rows=sessions(snap.rows,date).flat();
+        if(rows.length){c.ledger.exportCSV({rows,date,cached:!snap.fresh});c.toast(snap.fresh?`Exported ${rows.length} trades`:`Exported ${rows.length} saved trades; sync pending`,snap.fresh?'win':'warn')}
+        else c.toast(snap.fresh?'No transactions today':'Sync unavailable; no saved transactions today','warn');return;
       }
       if(e.target.closest('[data-today-view]'))return dayReport(c,dayKey());
       if (!e.target.closest('[data-do="today-reset"]')) return;
@@ -728,7 +740,15 @@ const performance_ = {
       const a = e.target.closest('[data-pacct]'); if (a) { perfAcct = a.dataset.pacct; c.dirty(); }
       const x = e.target.closest('[data-exp]');
       if (x?.dataset.exp === 'shadow') { exportShadow(c); return; }
-      if (x) { try{await c.ledger.load(true)}catch{return c.toast('Sync failed. Retry the export.','error')} const n = c.ledger.exportCSV(x.dataset.exp === 'all' ? {} : { accountType: perfAcct === 'all' ? undefined : perfAcct }); c.toast(`Exported ${n} trades`, 'win'); }
+      if (x) {
+        const scope=binaryScope(c), accountType=x.dataset.exp === 'all'||perfAcct==='all'?undefined:perfAcct;
+        const cached=()=>scope===binaryScope(c)?c.ledger.forAccount(accountType):[];
+        const snap=await latestForExport(async()=>{await c.ledger.load(true);return cached()},cached);
+        if(scope!==binaryScope(c))return c.toast('Account changed. Retry the export.','warn');
+        if(!snap.fresh&&!snap.rows.length)return c.toast('Sync unavailable; no saved trades to export','warn');
+        const n=c.ledger.exportCSV({rows:snap.rows,accountType,cached:!snap.fresh});
+        c.toast(snap.fresh?`Exported ${n} trades`:`Exported ${n} saved trades; sync pending`,snap.fresh?'win':'warn');
+      }
     });
   },
   update(c, paint) {

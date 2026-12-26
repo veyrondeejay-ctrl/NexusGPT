@@ -51,7 +51,9 @@ export default async function handler(req, res) {
     const { state, questions, tag } = readBody(req);
     if (!state || typeof questions !== 'object' || !Object.keys(questions).length || Object.keys(questions).length > 6) return res.status(400).json({ error: 'Bad question' });
     const t0 = Date.now();
-    let r, urlUsed = URLS[0], j = {};
+    let r, urlUsed = URLS[0], j = {}, answered = false;
+    const review = String(tag || '').endsWith('-review');
+    const deadline = t0 + (review ? 3000 : 8000);
     const payload = { state, questions: tidy(questions) };
     const tried = []; // every refusal, so the message shows the real reason (e.g. OpenRouter's) rather than the last fallback
     const note = (body, status, url) => { tried.push({ host: HOST(url), status, msg: String(body.message || body.error?.message || body.error || '').replace(/\s+/g, ' ').slice(0, 140) }); };
@@ -60,10 +62,21 @@ export default async function handler(req, res) {
       if (lastKey && key === lastKey.key && lastKey.dead) continue;
       urlUsed = url;
       const body = { ...(model ? { model } : {}), state: payload.state, questions: alt ? optionsStyle(payload.questions) : payload.questions };
-      r = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(6000), headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', ...(url.includes('openrouter') ? { 'HTTP-Referer': 'https://nexusbyprompt.netlify.app', 'X-Title': 'Nexus' } : {}) }, body: JSON.stringify(body) });
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      try {
+      r = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(Math.min(remaining, review ? 1400 : 3500)), headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', ...(url.includes('openrouter') ? { 'HTTP-Referer': 'https://nexusbyprompt.netlify.app', 'X-Title': 'Nexus' } : {}) }, body: JSON.stringify(body) });
       j = await r.json().catch(() => ({}));
+      } catch (e) {
+        const timeout = ['TimeoutError', 'AbortError'].includes(e.name);
+        note({ message: timeout ? 'Route timed out' : 'Route connection or response failed' }, timeout ? 504 : 502, url);
+        if (bestRoute.get(key)?.url === url) bestRoute.delete(key);
+        lastKey = { key, dead: false };
+        r = null;
+        continue;
+      }
       if (r.ok) {
-        if (hasUsableAnswer(questions, j)) { bestRoute.set(key, { url, alt }); deadKey.delete(key); break; }
+        if (hasUsableAnswer(questions, j)) { bestRoute.set(key, { url, alt }); deadKey.delete(key); answered = true; break; }
         if (bestRoute.get(key)?.url === url) bestRoute.delete(key);
         note({ message: 'Jev returned no usable answer' }, 502, url);
         lastKey = { key, dead: false };
@@ -74,19 +87,21 @@ export default async function handler(req, res) {
       lastKey = { key, dead: false };
       if (r.status === 404 || r.status === 405) continue; // endpoint not available → try the other path
       if (url.includes('openrouter') && (r.status === 400 || r.status === 422 || r.status >= 500)) continue; // try the next OpenRouter path / shape
-      if (r.status === 401 || r.status === 402 || r.status === 403 || r.status >= 500) { lastKey.dead = true; if (r.status !== 500 && r.status < 500) deadKey.set(key, Date.now() + 600e3); continue; } // skip this key's other routes
+      if (r.status >= 500 || r.status === 429) continue; // try the alternate route for transient errors
+      if (r.status === 401 || r.status === 402 || r.status === 403) { lastKey.dead = true; deadKey.set(key, Date.now() + 600e3); continue; } // skip this key's other routes
       break;
     }
     const ms = Date.now() - t0;
-    if (!r.ok) {
-      const first = tried.find((x) => x.host === 'OpenRouter') || tried[0] || { host: HOST(urlUsed), status: r.status, msg: '' };
+    if (!answered) {
+      const lastStatus = tried.at(-1)?.status || 502;
+      const first = tried.find((x) => x.host === 'OpenRouter') || tried[0] || { host: HOST(urlUsed), status: lastStatus, msg: '' };
       const others = [...new Set(tried.filter((x) => x.host !== first.host).map((x) => `${x.host} ${x.status}`))];
-      const why = r.status === 429 ? 'Jev is rate-limited — slowing down'
+      const why = lastStatus === 429 ? 'Jev is rate-limited — slowing down'
         : first.status === 402 ? `${first.host}: no credit left on this key`
         : first.status === 401 ? `${first.host} rejected the Jev key (401)${first.msg ? `: ${first.msg}` : ''}`
         : `${first.host} ${first.status}${first.msg ? `: ${first.msg}` : ''}`;
       console.warn(`[nexus] Jev failed: ${tried.map((x) => `${x.host} ${x.status} ${x.msg}`).join(' | ')}`);
-      return res.status(r.status === 429 ? 429 : first.status === 401 || first.status === 403 ? 401 : 502).json({ error: `${why}${others.length ? ` (also tried: ${others.join(', ')})` : ''}`, code: first.status === 401 ? 'JevKeyRejected' : first.status === 403 ? 'JevForbidden' : undefined, tried });
+      return res.status(lastStatus === 429 ? 429 : first.status === 401 || first.status === 403 ? 401 : tried.length && tried.every(x => x.status === 504) ? 504 : 502).json({ error: `${why}${others.length ? ` (also tried: ${others.join(', ')})` : ''}`, code: first.status === 401 ? 'JevKeyRejected' : first.status === 403 ? 'JevForbidden' : undefined, tried });
     }
     const answers = {}; let usable = 0;
     for (const [qid, q] of Object.entries(questions)) {
@@ -96,6 +111,7 @@ export default async function handler(req, res) {
       let probs = a.probabilities || a.probs || a.scores || a.distribution || a.options || {};
       if (Array.isArray(probs)) probs = Object.fromEntries(opts.map((o, i) => [o, Number(probs[i]) || 0]));
       const tot = opts.reduce((x, o) => x + (Number(probs[o]) || 0), 0);
+      if (!opts.includes(a.choice) && !(tot > 0)) continue; // never invent a decision for an unanswered question
       const norm = Object.fromEntries(opts.map((o) => [o, tot ? (Number(probs[o]) || 0) / tot : o === a.choice ? 1 : 0]));
       const choice = opts.includes(a.choice) ? a.choice : opts.reduce((b, o) => (norm[o] > norm[b] ? o : b), opts[0]);
       if (opts.includes(a.choice) || tot > 0) usable++;
@@ -103,8 +119,8 @@ export default async function handler(req, res) {
     }
     if (!usable) { console.warn(`[nexus] Jev gave no usable answer: ${JSON.stringify(j).slice(0, 300)}`); return res.status(502).json({ error: 'Jev gave no usable answer', code: 'JevEmpty' }); } // not a "no" — the caller falls back
     const TR = { coin: ['Jev · coin choice', 'crypto'], deriv: ['Jev · Deriv trade pick', 'deriv'], capital: ['Jev · Capital book review', 'capital'], 'deriv-review': ['Jev · Deriv trade review', 'deriv'], 'capital-review': ['Jev · Capital trade review', 'capital'] }[tag];
-    if (TR) await traceLLM({ name: TR[0], messages: [{ role: 'user', content: JSON.stringify({ state, questions }) }], output: { answers }, start: t0, end: Date.now(), metadata: { model: 'typesafe-ai/jev', ls_provider: 'typesafe' }, tags: [TR[1], 'jev'] });
     res.status(200).json({ ok: true, answers, ms, model: j.model || 'typesafe-ai/jev' });
+    if (TR) await traceLLM({ name: TR[0], messages: [{ role: 'user', content: JSON.stringify({ state, questions }) }], output: { answers }, start: t0, end: Date.now(), metadata: { model: 'typesafe-ai/jev', ls_provider: 'typesafe' }, tags: [TR[1], 'jev'] }).catch(() => {});
   } catch (err) {
     const timedOut = err.name === 'TimeoutError' || err.name === 'AbortError';
     sendError(res, timedOut ? Object.assign(new Error('Jev timed out'), { status: 504, code: 'JevTimeout' }) : err);

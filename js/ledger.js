@@ -22,9 +22,10 @@ export class Ledger extends Emitter {
     const loaded = new Set(all.map(t => t.id));
     for (const t of current.values()) if (!loaded.has(t.id)) all.push(t);
     all.sort((a, b) => String(a.placed_at).localeCompare(String(b.placed_at)));
+    const countChanged = this.trades.length !== all.length;
     this.trades = all;
     this.byId = new Map(all.map((t) => [t.id, t]));
-    log.info('ledger', `Loaded ${all.length} saved trades`);
+    if (countChanged) log.info('ledger', `Loaded ${all.length} saved trades`);
     this.emit('change');
   }
 
@@ -54,7 +55,7 @@ export class Ledger extends Emitter {
     let rows = filter.rows || this.trades;
     if (filter.accountType) rows = rows.filter((t) => t.account_type === filter.accountType);
     if (filter.sessionId) rows = rows.filter((t) => t.session_id === filter.sessionId);
-    const name = `nexus-trades_${filter.date || filter.accountType || 'all'}_${stamp()}.csv`;
+    const name = `nexus-trades_${filter.date || filter.accountType || 'all'}_${stamp()}${filter.cached ? '-cached' : ''}.csv`;
     const admin = window.nexusAccount ? !!window.nexusAccount.admin : true;
     download(name, admin ? toCSV(rows) : toCSV(rows.map(forUser), USER_COLUMNS));
     log.info('ledger', `Exported ${rows.length} trades to ${name}`);

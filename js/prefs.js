@@ -9,7 +9,7 @@ const DEVICE_ONLY = ['deviceLabel'];
 export class Prefs {
   constructor({ settings, conn, engine }) {
     Object.assign(this, { settings, conn, engine });
-    this.active = false; this.timer = null; this.persistent = null; this.lastSaved = 0; this.error = null; this.applying = false;
+    this.active = false; this.timer = null; this.persistent = null; this.lastSaved = 0; this.error = null; this.applying = false; this.inFlight = null; this.savedSignature = null; this.queuedSignature = null; this.retryAfter = 0;
   }
   page() { return (location.hash || '#dashboard').slice(1).split('?')[0] || 'dashboard'; }
   snapshot() {
@@ -36,12 +36,35 @@ export class Prefs {
   }
   schedule(ms = 1500) {
     if (!this.active || this.applying) return;
+    const signature=JSON.stringify(this.snapshot());
+    if(signature===this.queuedSignature && !this.error)return;
+    if(signature===this.savedSignature && !this.inFlight){clearTimeout(this.timer);return}
+    this.queuedSignature=signature;
     localStorage.setItem(STAMP, String(Date.now()));
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.save(), ms);
+    this.timer = setTimeout(() => this.save(), Math.max(ms,this.retryAfter-Date.now()));
   }
   async save() {
-    try { const r = await savePrefs(this.snapshot()); this.lastSaved = r.savedAt || Date.now(); this.persistent = r.persistent !== false; this.error = null; localStorage.setItem(STAMP, String(this.lastSaved)); }
-    catch (e) { this.error = e.message; log.warn('prefs', `Couldn't save preferences: ${e.message}`); }
+    if(this.inFlight)return this.inFlight;
+    const snapshot=this.snapshot(),signature=JSON.stringify(snapshot);
+    if(signature===this.savedSignature && !this.error)return;
+    const attempt=this.inFlight=(async()=>{
+      try {
+        const r=await savePrefs(snapshot);
+        this.lastSaved=r.savedAt||Date.now();this.persistent=r.persistent!==false;
+        this.savedSignature=signature;this.error=null;this.retryAfter=0;
+        if(JSON.stringify(this.snapshot())===signature)localStorage.setItem(STAMP,String(this.lastSaved));
+      } catch(e) {
+        this.error=e.message;this.retryAfter=Date.now()+15000;
+        log.warn('prefs', `Couldn't save preferences: ${e.message}`);
+      }
+    })();
+    try{await attempt}finally{
+      if(this.inFlight===attempt)this.inFlight=null;
+      if(this.active&&JSON.stringify(this.snapshot())!==signature){
+        clearTimeout(this.timer);
+        this.timer=setTimeout(()=>this.save(),Math.max(500,this.retryAfter-Date.now()));
+      }
+    }
   }
 }

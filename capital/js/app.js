@@ -1,3 +1,4 @@
+import {latestForExport} from '/js/export-snapshot.js';
 import {ask,dayKey,journal,sessions} from '/js/nexus-ui.js';
 import {db} from '/js/db.js';
 const notice=msg=>ask(msg,'notice');
@@ -614,17 +615,17 @@ async function latestCapital(){
  E.trades=[...all.values()].filter(t=>t.env===env&&t.accountId===id).sort((a,b)=>a.openedAt-b.openedAt);
  dirty=true;return E.trades;
 }
-function exportCSV(kind,source=E.trades,date='') {
+function exportCSV(kind,source=E.trades,date='',cached=false) {
   const rows = kind === 'stats' ? source.filter((t) => t.env === E.env && (!E.account?.accountId || t.accountId === E.account.accountId)).map((t) => ({
     session_id:t.sessionId||'',deal_id:t.dealId,opened_at: t.openedAt ? new Date(t.openedAt).toISOString() : '', closed_at: t.closedAt ? new Date(t.closedAt).toISOString() : '',
     market: t.name || t.epic, epic: t.epic, direction: t.dir > 0 ? 'BUY' : 'SELL', origin: t.origin || 'nexus', mode: t.mode,
     status: t.status, entry: t.entry, exit: t.exit ?? '', size: t.size, realized_pl: t.status === 'closed' ? t.pl ?? '' : '',
     exit_reason: t.exitReason || '', account_id: t.accountId || '', environment: t.env,
-  })) : kind === 'trades' ? E.trades.map((t) => ({ ...t, comp: JSON.stringify(t.comp), actions: JSON.stringify(t.actions) })) : E.candidates.map((c) => ({ ...c, reasons: (c.reasons || []).join('|') }));
+  })) : kind === 'trades' ? source.map((t) => ({ ...t, comp: JSON.stringify(t.comp), actions: JSON.stringify(t.actions) })) : E.candidates.map((c) => ({ ...c, reasons: (c.reasons || []).join('|') }));
   if (!rows.length) return toast('Nothing to export yet', 'warn');
   const cols = [...new Set(rows.flatMap(Object.keys))].filter((k) => !k.startsWith('_'));
   const q = (v) => { const raw = v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v); const s = /^[=+@\-\t\r]/.test(raw) && !/^-?\d+(\.\d+)?$/.test(raw) ? `'${raw}` : raw; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  download(`nexus-capital-${date||kind}_${E.env}_${stamp()}.csv`, [cols.join(','), ...rows.map((r) => cols.map((c) => q(r[c])).join(','))].join('\n'));
+  download(`nexus-capital-${date||kind}_${E.env}_${stamp()}${cached?'-cached':''}.csv`, [cols.join(','), ...rows.map((r) => cols.map((c) => q(r[c])).join(','))].join('\n'));
 }
 
 // ---------------- events
@@ -680,11 +681,19 @@ document.addEventListener('click', async (e) => {
       finally { closingAll = false; dirty = true; }
       toast(`${sent}/${ids.length} close requests sent`, sent === ids.length ? 'win' : 'warn');
     }
-    if(t.hasAttribute('data-journal'))return journal(dayKey(),latestCapital,(rows,date)=>exportCSV('stats',rows,date),()=>E.trades.filter(t=>E.signedIn&&t.env===E.env&&t.accountId===E.account?.accountId));
+    if(t.hasAttribute('data-journal')){
+      const id=E.account?.accountId,env=E.env;
+      const cached=()=>E.signedIn&&E.account?.accountId===id&&E.env===env?E.trades.filter(t=>t.env===env&&t.accountId===id):[];
+      return journal(dayKey(),async()=>{await latestCapital();return cached()},(rows,date,stale)=>exportCSV('stats',rows,date,stale),cached);
+    }
     if(t.hasAttribute('data-daycsv')||t.dataset.csv){
       if(t.dataset.csv==='candidates')return exportCSV('candidates');
-      const rows=await latestCapital(),date=dayKey();
-      return t.dataset.csv?exportCSV(t.dataset.csv):exportCSV('stats',sessions(rows,date).flat(),date);
+      const id=E.account?.accountId,env=E.env,date=dayKey();
+      const cached=()=>E.signedIn&&E.account?.accountId===id&&E.env===env?E.trades.filter(t=>t.env===env&&t.accountId===id):[];
+      const snap=await latestForExport(latestCapital,cached);
+      if(!E.signedIn||E.account?.accountId!==id||E.env!==env)return toast('Account changed. Retry the export.','warn');
+      if(!snap.fresh)toast('Sync pending; CSV contains saved transactions only','warn');
+      return t.dataset.csv?exportCSV(t.dataset.csv,snap.rows,'',!snap.fresh):exportCSV('stats',sessions(snap.rows,date).flat(),date,!snap.fresh);
     }
     if (t.id === 'signout') { await E.logout(); renderLogin(); }
     if (t.id === 'ai') {

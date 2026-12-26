@@ -83,4 +83,36 @@ await t('when every route fails, the message shows OpenRouter\'s own reason (not
   const r = await post(`nexus_x0=${seal({ jev: 'sk-or-v1-abcdef0123456789abcdef' })}`); globalThis.fetch = prev;
   assert.equal(r.status, 502); assert.match(r.json.error, /^OpenRouter 400: Model typesafe\/jev-1.13 requires/); assert.match(r.json.error, /also tried: Vercel AI Gateway 403/);
 });
+await t('timeout on preferred route falls through to an alternate route', async () => {
+  const { _resetSticky }=await import('../server/ai/jev.js'); _resetSticky();
+  const prev=globalThis.fetch, urls=[];
+  globalThis.fetch=async(url,opts={})=>{
+    if(String(url).startsWith('http://localhost'))return realFetch(url,opts);
+    urls.push(String(url));
+    if(urls.length===1)throw new DOMException('timed out','TimeoutError');
+    return Response.json({answers:{pick:{choice:'trade_2'}}});
+  };
+  try{const r=await post();assert.equal(r.status,200);assert.equal(r.json.answers.pick.choice,'trade_2');assert.equal(urls.length,2)}
+  finally{globalThis.fetch=prev}
+});
+await t('all route timeouts return a timeout rather than an invented answer', async () => {
+  const { _resetSticky }=await import('../server/ai/jev.js'); _resetSticky();
+  const prev=globalThis.fetch;
+  globalThis.fetch=async(url,opts={})=>{
+    if(String(url).startsWith('http://localhost'))return realFetch(url,opts);
+    throw new DOMException('timed out','TimeoutError');
+  };
+  try{const r=await post();assert.equal(r.status,504);assert.equal(r.json.answers,undefined);assert.match(r.json.error,/timed out/)}
+  finally{globalThis.fetch=prev}
+});
+await t('gateway 503 uses the alternate route', async () => {
+  const { _resetSticky }=await import('../server/ai/jev.js'); _resetSticky();
+  const prev=globalThis.fetch;let calls=0;
+  globalThis.fetch=async(url,opts={})=>{
+    if(String(url).startsWith('http://localhost'))return realFetch(url,opts);
+    return ++calls===1?new Response('service unavailable',{status:503}):Response.json({answers:{pick:{choice:'trade_1'}}});
+  };
+  try{const r=await post();assert.equal(r.status,200);assert.equal(calls,2)}
+  finally{globalThis.fetch=prev}
+});
 srv.close(); console.log(`\n${n} Jev built-in key tests passed`);
