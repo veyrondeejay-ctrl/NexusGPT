@@ -1,3 +1,4 @@
+import {journal,dayKey,sessions} from './nexus-ui.js';
 import {lastResults} from './vps-bridge.js';
 import { symIcon, typeIcon } from './bicons.js';
 import { pickEngine, turboStatus, groqPace } from './turbo.js';
@@ -53,6 +54,13 @@ const REASON = {
 const BLOCK = { ai_rejected: 'The AI reviewed it and said no', accu_open: 'Accumulator already open on that market', low_payout: 'Payout dropped below your minimum', slots_full: 'All contract slots busy', stop_loss_room: 'Stake would breach stop loss', max_trades: 'Session trade limit', session_stopped: 'Session stopped', fresh_payout_gate: 'Fresh quote no longer beats the proven record', api_error: 'Deriv rejected the request' };
 
 // ---------------------------------------------------------------- dashboard (pit wall)
+async function binaryRows(c){
+ await c.ledger.load(true);
+ return c.ledger.trades.filter(t=>!c.conn.connected || (String(t.account_id)===String(c.conn.account?.account_id)&&t.account_type===c.conn.type));
+}
+function dayReport(c,date,all=false){
+ journal(date,async()=>{const active=await binaryRows(c);return all?c.ledger.trades:active},(rows,date)=>c.ledger.exportCSV({rows,date}));
+}
 const dashboard = {
   nav: 'Dashboard', eyebrow: 'Pit wall', title: 'Race Control', sub: 'Live account, engine and AI telemetry',
   mount(el, c) {
@@ -73,6 +81,10 @@ const dashboard = {
     if (isAdmin()) { this.latencyGauge = new LatencyGauge({ getSample: () => c.engine.remote?.sample || ({ rtt: c.conn.socket?.latency ?? c.conn.socket?.latencyMs ?? null, event: c.conn.state === 'reconnecting' ? true : false }), label: 'Browser' }); this.latencyGauge.start(el.querySelector('#d-latency')); }
     el.addEventListener('click', (e) => onLinkClick(e, window.nexus));
     el.addEventListener('click', async (e) => {
+      if(e.target.closest('[data-today-csv]')){
+        try{const date=dayKey(),rows=sessions(await binaryRows(c),date).flat();if(rows.length)c.ledger.exportCSV({rows,date});else c.toast('No transactions today','warn')}catch{c.toast('Sync failed. Try again.','error')}return;
+      }
+      if(e.target.closest('[data-today-view]'))return dayReport(c,dayKey());
       if (!e.target.closest('[data-do="today-reset"]')) return;
       const c = window.nexus;
       if (!(await c.confirmModal({ title: 'Reset today\'s P/L?', body: 'Today\'s total starts again from zero now. Your trades and the session list stay in the ledger.', confirm: 'Reset' }))) return;
@@ -159,7 +171,7 @@ function launchCard(c) {
       <button class="btn pw-start ${real ? 'real' : ''} ${run ? 'running' : ''}" data-act="start" type="button" ${run || (pending && remote.state!=='Paused') || !c.conn.connected ? 'disabled' : ''}>${run ? `<i class="led on"></i>Automation running` : pending ? (remote.state==='Paused'?'Resume':esc(remote.state)) : `${icon('play')}${real ? 'Start real automation' : 'Start automation'}`}</button>
       <button class="btn pw-stop" data-act="stop" type="button" ${run || pending ? '' : 'disabled'}>${icon('stop')}Stop</button>
     </div>
-    ${(() => { const w = remote?.active ? {tone:run?'ok':'warn',text:'Server · '+remote.reason} : c.engine.waitReason?.(); return w ? `<div class="pw-why ${w.tone}" role="status"><i class="led"></i><span><b>Now:</b> ${esc(w.text)}</span></div>` : ''; })()}
+    ${(() => { const w = remote?.active ? {tone:run?'ok':'warn',text:'Server · '+remote.reason} : remote?.stoppedReason ? {tone:'warn',text:'Server · '+remote.stoppedReason} : c.engine.waitReason?.(); return w ? `<div class="pw-why ${w.tone}" role="status"><i class="led"></i><span><b>Now:</b> ${esc(w.text)}</span></div>` : ''; })()}
     <div class="pw-telem">
       <div><span>Markets</span><b>${sum.markets}</b></div>
       <div><span>Setups / tick</span><b>${sum.specs}</b></div>
@@ -192,7 +204,7 @@ function todayCard(c) {
   const rows = [...bySess.values()].sort((a, b) => b.first - a.first);
   const hm = (ts) => new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   const resetAt = todayReset.at(type);
-  return `<div class="head"><div><div class="lbl">${icon('calendar')}Today · ${type === 'real' ? 'Real' : 'Demo'}</div><h3>Day's profit / loss</h3></div><button class="btn sm" data-do="today-reset" type="button">Reset</button></div>
+  return `<div class="head"><div><div class="lbl">${icon('calendar')}Today · ${type === 'real' ? 'Real' : 'Demo'}</div><h3>Day's profit / loss</h3></div><button class="btn sm" data-today-view>Sessions</button><button class="btn sm" data-today-csv>Day CSV</button><button class="btn sm" data-do="today-reset" type="button">Reset</button></div>
     <div class="pw-today-v ${net < 0 ? 'down' : 'up'}">${money(net, { sign: true })}</div>
     <div class="pw-today-s"><span><b class="up">${w}</b> won</span><span><b class="down">${l}</b> lost</span><span><b>${day.length}</b> trades</span><span><b>${rows.length}</b> session${rows.length === 1 ? '' : 's'}</span>${resetAt ? `<span class="dim">since reset ${hm(resetAt)}</span>` : ''}</div>
     <div class="pw-today-list">${rows.length ? rows.map((g, i) => `<div class="pw-sess ${g.net < 0 ? 'down' : 'up'}"><span class="n">#${rows.length - i}</span><span class="t">${hm(g.first)}–${hm(g.last)}${g.id === cur && (c.engine.running||c.engine.remoteRunning) ? ' <em>LIVE</em>' : ''}</span><span class="c">${g.n} trade${g.n === 1 ? '' : 's'} · ${g.n ? Math.round((100 * g.w) / g.n) : 0}% won</span><b>${money(g.net, { sign: true })}</b></div>`).join('') : '<div class="dim" style="padding:8px 0">No trades yet today — every session you run shows up here.</div>'}</div>`;
@@ -704,7 +716,7 @@ const performance_ = {
       <div class="card adm-only" style="margin-top:12px"><div class="head"><div><div class="lbl">${icon('shield')}Shadow proof board</div><h3>Which setups have earned real money</h3><p class="cap" style="margin:4px 0 0">Every signal traded virtually at the real payout, at no cost — Nexus's evidence. Scroll inside the list.</p></div></div><div class="scrollbox" id="p-shadow"></div></div>
       <div class="grid g3" style="margin-top:12px;align-items:start"><div class="card"><div class="lbl">By trade type</div><div class="scrollbox short" id="p-fam"></div></div><div class="card"><div class="lbl">By market</div><div class="scrollbox short" id="p-mkt"></div></div><div class="card"><div class="lbl">By role</div><div class="scrollbox short" id="p-role"></div></div></div>
       <div class="card adm-only" style="margin-top:12px"><div class="lbl">By strategy</div><div class="scrollbox short" id="p-strat"></div></div>`;
-    el.addEventListener('click', (e) => {
+    el.addEventListener('click', async (e) => {
       if (e.target.closest('[data-results-refresh]')) {
         const btn = e.target.closest('[data-results-refresh]');
         btn.disabled = true;
@@ -715,7 +727,7 @@ const performance_ = {
       const a = e.target.closest('[data-pacct]'); if (a) { perfAcct = a.dataset.pacct; c.dirty(); }
       const x = e.target.closest('[data-exp]');
       if (x?.dataset.exp === 'shadow') { exportShadow(c); return; }
-      if (x) { const n = c.ledger.exportCSV(x.dataset.exp === 'all' ? {} : { accountType: perfAcct === 'all' ? undefined : perfAcct }); c.toast(`Exported ${n} trades`, 'win'); }
+      if (x) { try{await c.ledger.load(true)}catch{return c.toast('Sync failed. Retry the export.','error')} const n = c.ledger.exportCSV(x.dataset.exp === 'all' ? {} : { accountType: perfAcct === 'all' ? undefined : perfAcct }); c.toast(`Exported ${n} trades`, 'win'); }
     });
   },
   update(c, paint) {
@@ -793,7 +805,7 @@ const calendar = {
   mount(el, c) {
     const d = new Date(); calMonth = calMonth || { y: d.getFullYear(), m: d.getMonth() };
     el.innerHTML = '<div class="card"><div class="spread" style="margin-bottom:12px"><button class="btn sm" data-cal="-1" type="button">‹ Prev</button><h3 id="cal-title"></h3><button class="btn sm" data-cal="1" type="button">Next ›</button></div><div class="cal" id="cal"></div><div class="spread" style="margin-top:12px"><span class="cap"><span class="dot on"></span> Demo &nbsp; <span class="dot off"></span> Real</span><span class="cap keep" id="cal-tot"></span></div></div>';
-    el.addEventListener('click', (e) => { const b = e.target.closest('[data-cal]'); if (!b) return; calMonth.m += Number(b.dataset.cal); if (calMonth.m < 0) { calMonth.m = 11; calMonth.y--; } if (calMonth.m > 11) { calMonth.m = 0; calMonth.y++; } c.dirty(); });
+    el.addEventListener('click', (e) => { const cell=e.target.closest('[data-trading-day]');if(cell)return dayReport(c,cell.dataset.tradingDay,true);const b = e.target.closest('[data-cal]'); if (!b) return; calMonth.m += Number(b.dataset.cal); if (calMonth.m < 0) { calMonth.m = 11; calMonth.y--; } if (calMonth.m > 11) { calMonth.m = 0; calMonth.y++; } c.dirty(); });
   },
   update(c, paint) {
     const { y, m } = calMonth;
@@ -807,7 +819,7 @@ const calendar = {
       const r = days.get(k);
       if (r) { tot.demo += r.demo; tot.real += r.real; }
       const isToday = today.getFullYear() === y && today.getMonth() === m && today.getDate() === d;
-      html += `<div class="day ${isToday ? 'today' : ''}"><span class="dn">${d}</span>${r?.demoN ? `<span class="pl ${plCls(r.demo)}"><span class="dot on"></span> ${money(r.demo, { sign: true })}</span><span class="n">${r.demoN} demo</span>` : ''}${r?.realN ? `<span class="pl ${plCls(r.real)}"><span class="dot off"></span> ${money(r.real, { sign: true })}</span><span class="n">${r.realN} real</span>` : ''}</div>`;
+      html += `<button type="button" data-trading-day="${k}" style="color:inherit;cursor:pointer" class="day ${isToday ? 'today' : ''}"><span class="dn">${d}</span>${r?.demoN ? `<span class="pl ${plCls(r.demo)}"><span class="dot on"></span> ${money(r.demo, { sign: true })}</span><span class="n">${r.demoN} demo</span>` : ''}${r?.realN ? `<span class="pl ${plCls(r.real)}"><span class="dot off"></span> ${money(r.real, { sign: true })}</span><span class="n">${r.realN} real</span>` : ''}</button>`;
     }
     paint('cal', html);
     document.getElementById('cal-tot').textContent = `Month: demo ${money(tot.demo, { sign: true })} · real ${money(tot.real, { sign: true })}`;

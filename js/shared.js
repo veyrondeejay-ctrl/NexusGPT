@@ -1,3 +1,4 @@
+import {ask} from './nexus-ui.js';
 // Account-scoped trade ledger and a short server lease for one automated controller.
 // Broker positions remain authoritative. A failed lease check always blocks automatic orders.
 const SIM = new URLSearchParams(location.search).has('sim');
@@ -14,7 +15,7 @@ const owner = (() => {
   } catch { return crypto.randomUUID(); }
 })();
 const call = async (path, method, body) => {
-  const r = await fetch(`/api/sync/${path}`, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Nexus': '1' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(5000), cache: 'no-store' });
+  const r = await fetch(`/api/sync/${path}`, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Nexus': '1' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(method==='GET'?15000:5000), cache: 'no-store' });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(data.error || 'Trade sync unavailable'), { status: r.status, code: data.code });
   return data;
@@ -23,7 +24,13 @@ export const shared = {
   scope: null, controller: false, expiresAt: 0, lastError: '', timer: null, onLost: null, netFails: 0, renewFlight: null, leaseConflict: false, dismissedMessage: null,
   async bind(platform, account, environment) {
     // A view-only browser tab must not acquire the shared lease and evict the elected engine tab.
-    if (SIM || !account || window.nexus?.keep?.isLeader === false) return;
+    if (SIM || !account) return;
+    if(window.nexus?.keep?.isLeader===false){
+      this.release();this.scope=null;
+      this.viewScope={platform,account:String(account),environment};
+      return;
+    }
+    this.viewScope=null;
     const next = { platform, account: String(account), environment };
     if (JSON.stringify(next) === JSON.stringify(this.scope)) return;
     this.release(); this.scope = next;
@@ -67,7 +74,7 @@ export const shared = {
     if (this.leaseConflict) throw new Error('Automation is active on another device. This device is view only.');
     throw new Error(this.lastError || 'Trade sync unavailable — the controller lease could not be renewed.');
   },
-  async trades() { return this.scope ? (await call(`trades?${new URLSearchParams(this.scope)}`, 'GET')).trades : []; },
+  async trades() { const scope=this.scope||this.viewScope;return scope ? (await call(`trades?${new URLSearchParams(scope)}`, 'GET')).trades : []; },
   async publish(trade) {
     if (SIM || !this.scope) return;
     if (this.scope.platform === 'binary' ? String(trade.account_id) !== this.scope.account || trade.account_type !== this.scope.environment : String(trade.accountId) !== this.scope.account || trade.env !== this.scope.environment) return;
@@ -104,7 +111,7 @@ function showSyncStatus() {
       if (!pin) return;
       const r = await fetch('/api/account/unlock', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Nexus': '1' }, body: JSON.stringify({ pin }) });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) { alert(j.error || 'Could not unlock'); return; }
+      if (!r.ok) { await ask(j.error || 'Could not unlock','notice'); return; }
       location.reload();
     };
     bar.appendChild(button);

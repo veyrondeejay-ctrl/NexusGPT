@@ -1,3 +1,4 @@
+import {earlyExit,recoveryFor} from './exits.js';
 // Nexus Capital engine: Market Data Hub → Candles/Features → Nexus Shots → Validator → Portfolio/Risk
 // Arbiter → Execution → Broker Confirmation → Position Manager → Exit → Telemetry.
 import { Emitter, uid } from '/js/util.js';
@@ -126,7 +127,12 @@ export class CapEngine extends Emitter {
     this.stop();
     const every = (ms, fn) => { const h = setInterval(() => fn().catch((e) => log.debug('capital', e.message)), ms); this.timers.push(h); fn().catch(() => {}); };
     every(5000, () => this.pollQuotes());
-    every(3000, () => this.pollPositions());
+    every(1000, async () => {
+      const fast=this.s.quickScalp&&this.s.modes.SCALP;
+      if(this.pollBusy||Date.now()-(this.polledAt||0)<(fast?900:2850))return;
+      this.polledAt=Date.now();this.pollBusy=true;
+      try{await this.pollPositions()}finally{this.pollBusy=false}
+    });
     every(20000, () => this.pollAccount());
     every(1000, () => this.refreshCandles());
     every(3000, () => this.turboTick());
@@ -267,7 +273,12 @@ export class CapEngine extends Emitter {
 
   turboAllowed() { return true; } // identical on demo and live — demo is the benchmark for live
   positionLimit(mode) { return mode === 'SCALP' && this.s.modes.SCALP ? Math.max(6, this.s.maxOpen) : this.s.maxOpen; }
-  hasSlotFor(mode) { return K.hasStrategySlot({ open: this.positions.length, mode, normalLimit: this.s.maxOpen, scalpEnabled: this.s.modes.SCALP, scalpOpen: this.positions.filter(p => this.plans.get(p.dealId)?.mode === 'SCALP').length }); }
+  hasSlotFor(mode) {
+    if(mode==='SCALP'&&this.s.quickScalp){
+      const active=[...this.plans.values()].filter(t=>t.status==='open');
+      if(Math.max(this.positions.length,active.length)>=this.s.maxOpen||active.filter(t=>t.mode==='SCALP').length>=2)return false;
+    }
+    return K.hasStrategySlot({ open: this.positions.length, mode, normalLimit: this.s.maxOpen, scalpEnabled: this.s.modes.SCALP, scalpOpen: this.positions.filter(p => this.plans.get(p.dealId)?.mode === 'SCALP').length }); }
 
   // ---- Turbo AI takeover. With Turbo on, the AI runs the book: it opens the shots it likes and closes positions
   // whose idea has broken — whatever the automation mode — and every order still passes the full risk engine.
@@ -483,7 +494,7 @@ export class CapEngine extends Emitter {
       const v = this.validate(plan);
       if (!v.ok) { log.warn('capital', `${shot.epic}: blocked at execution — ${v.reasons.join(', ')}`); return null; }
       const r = (x) => +Number(x).toFixed(dec);
-      const body = { epic: plan.epic, direction: plan.dir > 0 ? 'BUY' : 'SELL', size: v.size, stopLevel: r(plan.stop), profitLevel: r(plan.tp2) };
+      const body = { epic: plan.epic, direction: plan.dir > 0 ? 'BUY' : 'SELL', size: v.size, stopLevel: r(plan.stop), profitLevel: r(!manual && this.s.firstExit && plan.tp1 && Math.abs(plan.tp1-plan.entry)<Math.abs(plan.tp2-plan.entry) ? plan.tp1 : plan.tp2) };
       if (!manual || origin) await shared.assert();
       const placed = await this.api.call('POST', '/api/v1/positions', body, 0);
       const conf = await this.confirm(placed.dealReference);
@@ -500,6 +511,8 @@ export class CapEngine extends Emitter {
         aiVerdict: ai ? 'TAKE' : this.verdictFor(shot.id)?.action || null, aiConfidence: ai?.confidence ?? this.verdictFor(shot.id)?.confidence ?? null, aiReason: ai?.reason || this.verdictFor(shot.id)?.reason || null,
         openedAt: Date.now(), status: 'open', exitReason: null, pl: null, realizedR: null, mfeR: 0, maeR: 0, actions: [],
       };
+      trade.sessionId=this.runId ||= uid('session');
+      if(!manual && this.s.recoverExit)Object.assign(trade,recoveryFor(this.trades,trade));
       this.trades.push(trade); this.plans.set(dealId, trade); db.putTrade(trade);
       log.trade('capital', `OPENED ${trade.epic} ${plan.dirTxt} ${trade.size} @ ${fill} · SL ${body.stopLevel} · TP ${body.profitLevel} · ${plan.rr.toFixed(1)}R · ${trade.latencyMs}ms`);
       this.emit('opened', trade); this.pollPositions();
@@ -521,7 +534,9 @@ export class CapEngine extends Emitter {
       db.allTrades().then(rows => {
         const byId = new Map(this.trades.map(t => [t.id, t]));
         for (const t of rows.filter(t => t.env === this.env && t.accountId === this.account?.accountId)) {
-          byId.set(t.id, t);
+          const current=byId.get(t.id);
+          if(current?.status==='closed'&&t.status==='open')continue;
+          byId.set(t.id,this.plans.get(t.dealId)||t);
           if (t.status === 'open' && !this.plans.has(t.dealId)) this.plans.set(t.dealId, t);
         }
         this.trades = [...byId.values()].sort((a, b) => a.openedAt - b.openedAt);
@@ -543,6 +558,12 @@ export class CapEngine extends Emitter {
       if (Math.abs(move) > 0 && p.upl != null && p.size) { const pp = p.upl / (move * p.size); if (pp > 0 && Number.isFinite(pp)) this.perPoint[p.epic] = this.perPoint[p.epic] ? this.perPoint[p.epic] * 0.8 + pp * 0.2 : pp; }
       if (!plan || !shared.controller) continue;
       plan.lastUpl = p.upl; excursion(plan, mk);
+      if(plan.exitReason)continue;
+      const exit=earlyExit(plan,p.upl,this.s);
+      if(exit){
+        await this._act(p,plan,{type:'CLOSE',reason:exit,R:p.upl/plan.riskAmount});
+        continue;
+      }
       const entryRes = MODES[plan.mode].entry;
       const ec = this.candles.get(`${p.epic}|${entryRes}`);
       const feat = ec?.length > 60 ? features(ec) : null;
@@ -559,7 +580,7 @@ export class CapEngine extends Emitter {
         ? { ...this.s.scalpManager, maxHoldH: Math.max(5, Math.min(120, Number(this.s.scalpMaxHoldM) || 35)) / 60 }
         : { ...this.s.manager, maxHoldH: plan.mode === 'DAY' ? this.s.dayMaxHoldH : null });
       if (act) await this._act(p, plan, act);
-      else if (!plan.parentId) await this._maybeAdd(p, plan).catch((e) => log.warn('capital', `Add to ${p.epic} skipped: ${e.message}`));
+      else if (!plan.parentId && !(this.s.quickScalp&&plan.mode==="SCALP") && !plan.recoveryOf) await this._maybeAdd(p, plan).catch((e) => log.warn('capital', `Add to ${p.epic} skipped: ${e.message}`));
     }
     for (const [dealId, plan] of this.plans) if (shared.controller && !live.has(dealId) && plan.status === 'open' && !plan._closing && Date.now() - plan.openedAt > 4000) { plan._closing = true; this._closed(plan).catch((e) => log.warn('capital', `Close bookkeeping: ${e.message}`)); }
     db.set('perPoint', this.perPoint);
@@ -636,6 +657,7 @@ export class CapEngine extends Emitter {
       const dealId = conf.affectedDeals?.find((d) => d.status === 'OPENED')?.dealId || conf.dealId, fill = num(conf.level) ?? res.entry, risk = Math.abs(fill - stop);
       const add = { ...plan, id: uid('C'), dealId, dealReference: placed.dealReference, parentId: plan.dealId, addN: res.addN, adds: undefined, size: num(conf.size) ?? res.size, entry: fill, plannedEntry: res.entry, slippage: (fill - res.entry) * plan.dir,
         stop, risk, riskAmount: res.risk, expectedR: risk ? Math.abs(body.profitLevel - fill) / risk : null, openedAt: Date.now(), status: 'open', exitReason: null, pl: null, realizedR: null, mfeR: 0, maeR: 0, actions: [], lastAddAt: null, _adding: false, _acting: false, _closing: false };
+      add.sessionId=plan.sessionId;
       this.trades.push(add); this.plans.set(dealId, add); db.putTrade(add);
       (plan.adds ||= []).push(dealId); plan.lastAddAt = Date.now(); db.putTrade(plan);
       log.trade('capital', `ADDED to ${p.epic} (#${res.addN}) ${add.size} @ ${fill} at +${res.R.toFixed(1)}R · group stop ${stop} (break-even) · add risks ${res.risk.toFixed(2)}`);

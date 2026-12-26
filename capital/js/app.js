@@ -1,3 +1,6 @@
+import {ask,dayKey,journal,sessions} from '/js/nexus-ui.js';
+import {db} from '/js/db.js';
+const notice=msg=>ask(msg,'notice');
 import {bridge} from '/js/vps-bridge.js';
 import {shared as vpsShared} from '/js/shared.js';
 // Nexus Capital UI.
@@ -151,7 +154,7 @@ E.on('quotes', () => { lastScan = Date.now(); });
 function ink(id) { const t = document.getElementById(id), b = t?.querySelector('button.on'), i = t?.querySelector('.ink'); if (!i) return; if (!b || !b.offsetWidth) { i.style.opacity = 0; return; } i.style.opacity = 1; i.style.width = `${b.offsetWidth}px`; i.style.transform = `translateX(${b.offsetLeft}px)`; }
 
 function toast(msg, kind = '') { const t = document.createElement('div'); t.className = `toast ${kind}`; t.textContent = scrub(msg); $('#toasts').append(t); setTimeout(() => t.remove(), 5000); }
-async function confirmType(text, word) { return prompt(`${text}\n\nType ${word} to continue.`)?.trim().toUpperCase() === word; }
+async function confirmType(text, word) { return (await ask(`${text}\n\nType ${word} to continue.`, "input"))?.trim().toUpperCase() === word; }
 
 // ---------------- login
 function renderLogin() {
@@ -563,7 +566,7 @@ function dock() {
       <div class="field"><label for="acct">Capital.com account</label><select class="input" id="acct">${E.accounts.map((a) => `<option value="${esc(a.accountId)}" ${a.accountId === E.account?.accountId ? 'selected' : ''}>${esc(a.accountName)}</option>`).join('')}</select><span class="hint">This changes the trading account. The USD/KES control above changes display amounts only.</span></div>
       <label class="check adm-only"><input type="checkbox" data-mode="SWING" ${s.modes.SWING ? 'checked' : ''}> SWING (H4 · H1 · M15)</label>
       <label class="check adm-only"><input type="checkbox" data-mode="DAY" ${s.modes.DAY ? 'checked' : ''}> DAY (M15 · M5 · M1)</label>
-      <label class="scalp-toggle"><span><strong>Scalping</strong><small>Third strategy · 5m trend / 1m entry · up to 6 contracts across qualifying markets</small></span><input type="checkbox" role="switch" aria-label="Enable scalping alongside Swing and Day" data-mode="SCALP" ${s.modes.SCALP ? 'checked' : ''}><i aria-hidden="true"></i></label>
+      <label class="scalp-toggle"><span><strong>Scalping</strong><small>Third strategy · 5m trend / 1m entry · ${s.quickScalp?'up to 2 fast scalps within your position limit':'up to 6 contracts across qualifying markets'}</small></span><input type="checkbox" role="switch" aria-label="Enable scalping alongside Swing and Day" data-mode="SCALP" ${s.modes.SCALP ? 'checked' : ''}><i aria-hidden="true"></i></label>
       <div class="field"><label>Risk per SWING trade (% of balance)</label><input class="input" type="number" step="0.05" data-risk="SWING" value="${s.riskPct.SWING}"></div>
       <div class="field"><label>Risk per DAY trade (%)</label><input class="input" type="number" step="0.05" data-risk="DAY" value="${s.riskPct.DAY}"></div>
       <div class="field"><label>Risk per SCALP trade (%)</label><input class="input" type="number" step="0.05" min="0.05" max="5" data-risk="SCALP" value="${s.riskPct.SCALP}"><span class="hint">Default 0.1%. 5m structure/swings, 1m entry; spread at most 14% of stop distance; min 1.4R plan.</span></div>
@@ -576,6 +579,9 @@ function dock() {
       <div class="field"><label>Turbo AI — who trades</label><select class="input" data-sets="turboEngine">${[['both', turboCfg.gemini ? BRAIN.trio : 'Jev + Groq together (Gemini unavailable)'], ['split', turboCfg.gemini ? BRAIN.split : 'Jev and Groq separately (Gemini unavailable)'], ['jev', BRAIN.jev], ['groq', BRAIN.groq], ['gemini', BRAIN.gemini]].map(([k, l]) => `<option value="${k}" ${s.turboEngine === k ? 'selected' : ''}>${l}${k === 'split' ? ' (in parallel, each labelled)' : ''}</option>`).join('')}</select><span class="hint">Each AI trades in its own lane and can take a qualified opportunity without waiting for another AI. Nexus risk checks still apply.</span></div>
       <div class="field"><label>Turbo AI review every (seconds)</label><input class="input" type="number" min="15" data-set="turboEveryS" value="${s.turboEveryS}"></div>
       <div class="field"><label>Daily loss limit (% of balance)</label><input class="input" type="number" step="0.5" data-set="dailyLossPct" value="${s.dailyLossPct}"></div>
+      <div class="field"><label>Automatic profit exit</label><select class="input" data-flag="firstExit"><option value="0">Strategy target</option><option value="1" ${s.firstExit?'selected':''}>Earlier of TP1 and strategy target</option></select></div>
+      <div class="field"><label>Next position after loss</label><select class="input" data-flag="recoverExit"><option value="0">Normal exits</option><option value="1" ${s.recoverExit?'selected':''}>Exit at loss + 5% if reached sooner</option></select></div>
+      <div class="field"><label>Quick scalp</label><select class="input" data-flag="quickScalp"><option value="0">Standard</option><option value="1" ${s.quickScalp?'selected':''}>Exit at 0.25R or 60s, even at a loss</option></select><small>SCALP only. R is initial risk. Server changes apply on next start. Existing stops can exit earlier.</small></div>
       <div class="field"><label>News filter</label><select class="input" data-flag="newsFilter"><option value="1" ${s.newsFilter ? 'selected' : ''}>On — no new trades ${s.newsBeforeMin} min before / ${s.newsAfterMin} min after high-impact news</option><option value="0" ${s.newsFilter ? '' : 'selected'}>Off</option></select><span class="hint">${E.calendarErr ? `Calendar unavailable: ${esc(E.calendarErr)}` : E.events ? `${E.events.length} high-impact events this week (Forex Factory)` : 'Calendar loads when the engine starts'}${s.newsProtect ? ' · winners ≥ 1R go to break-even 10 min before' : ''}</span></div>
       <div class="field"><label>Market-hours filter</label><select class="input" data-flag="sessionFilter"><option value="1" ${s.sessionFilter ? 'selected' : ''}>On — skip rollover (20:45–22:15 UTC), weekend gap, thin FX hours</option><option value="0" ${s.sessionFilter ? '' : 'selected'}>Off</option></select><span class="hint">Crypto trades 24/7 and is exempt.</span></div>
       <div class="field"><label>DAY / SCALP trades overnight</label><select class="input" data-flag="flatBeforeRollover"><option value="1" ${s.flatBeforeRollover ? 'selected' : ''}>Close at 20:40 UTC (no overnight funding)</option><option value="0" ${s.flatBeforeRollover ? '' : 'selected'}>Keep open</option></select></div>
@@ -590,9 +596,19 @@ function dock() {
   el.__tab = dtab;
 }
 
-function exportCSV(kind) {
-  const rows = kind === 'stats' ? E.trades.filter((t) => t.env === E.env && (!E.account?.accountId || t.accountId === E.account.accountId)).map((t) => ({
-    opened_at: t.openedAt ? new Date(t.openedAt).toISOString() : '', closed_at: t.closedAt ? new Date(t.closedAt).toISOString() : '',
+async function latestCapital(){
+ const id=E.account?.accountId,env=E.env;
+ if(!id||!E.signedIn)throw Error('Connect Capital first');
+ const rows=await db.allTrades(true);
+ if(E.account?.accountId!==id||env!==E.env)throw Error('Account changed');
+ const all=new Map(E.trades.map(t=>[t.id,t]));
+ for(const t of rows)if(t.env===env&&t.accountId===id&&!(t.status==='open'&&all.get(t.id)?.status==='closed'))all.set(t.id,t);
+ E.trades=[...all.values()].filter(t=>t.env===env&&t.accountId===id).sort((a,b)=>a.openedAt-b.openedAt);
+ dirty=true;return E.trades;
+}
+function exportCSV(kind,source=E.trades,date='') {
+  const rows = kind === 'stats' ? source.filter((t) => t.env === E.env && (!E.account?.accountId || t.accountId === E.account.accountId)).map((t) => ({
+    session_id:t.sessionId||'',deal_id:t.dealId,opened_at: t.openedAt ? new Date(t.openedAt).toISOString() : '', closed_at: t.closedAt ? new Date(t.closedAt).toISOString() : '',
     market: t.name || t.epic, epic: t.epic, direction: t.dir > 0 ? 'BUY' : 'SELL', origin: t.origin || 'nexus', mode: t.mode,
     status: t.status, entry: t.entry, exit: t.exit ?? '', size: t.size, realized_pl: t.status === 'closed' ? t.pl ?? '' : '',
     exit_reason: t.exitReason || '', account_id: t.accountId || '', environment: t.env,
@@ -600,7 +616,7 @@ function exportCSV(kind) {
   if (!rows.length) return toast('Nothing to export yet', 'warn');
   const cols = [...new Set(rows.flatMap(Object.keys))].filter((k) => !k.startsWith('_'));
   const q = (v) => { const raw = v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v); const s = /^[=+@\-\t\r]/.test(raw) && !/^-?\d+(\.\d+)?$/.test(raw) ? `'${raw}` : raw; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  download(`nexus-capital-${kind}_${E.env}_${stamp()}.csv`, [cols.join(','), ...rows.map((r) => cols.map((c) => q(r[c])).join(','))].join('\n'));
+  download(`nexus-capital-${date||kind}_${E.env}_${stamp()}.csv`, [cols.join(','), ...rows.map((r) => cols.map((c) => q(r[c])).join(','))].join('\n'));
 }
 
 // ---------------- events
@@ -648,14 +664,19 @@ document.addEventListener('click', async (e) => {
     if (t.dataset.close) { t.disabled = true; try { await E.closePosition(t.dataset.close); toast('Close sent'); } finally { t.disabled = false; } }
     if (t.dataset.closeAll != null && !closingAll && E.positions.length) {
       const ids = E.positions.map((p) => p.dealId);
-      const ok = E.env === 'live' ? await confirmType(`Close all ${ids.length} LIVE Capital.com positions?`, 'LIVE') : confirm(`Close all ${ids.length} Capital.com positions?`);
+      const ok = E.env === 'live' ? await confirmType(`Close all ${ids.length} LIVE Capital.com positions?`, 'LIVE') : await ask(`Close all ${ids.length} Capital.com positions?`);
       if (!ok) return;
       closingAll = true; dirty = true; let sent = 0;
       try { for (const id of ids) { try { await E.closePosition(id, { refresh: false }); sent++; } catch (err) { log.error('capital', `Close ${id} failed: ${err.message}`); } } await E.pollPositions(); }
       finally { closingAll = false; dirty = true; }
       toast(`${sent}/${ids.length} close requests sent`, sent === ids.length ? 'win' : 'warn');
     }
-    if (t.dataset.csv) exportCSV(t.dataset.csv);
+    if(t.hasAttribute('data-journal'))return journal(dayKey(),latestCapital,(rows,date)=>exportCSV('stats',rows,date));
+    if(t.hasAttribute('data-daycsv')||t.dataset.csv){
+      if(t.dataset.csv==='candidates')return exportCSV('candidates');
+      const rows=await latestCapital(),date=dayKey();
+      return t.dataset.csv?exportCSV(t.dataset.csv):exportCSV('stats',sessions(rows,date).flat(),date);
+    }
     if (t.id === 'signout') { await E.logout(); renderLogin(); }
     if (t.id === 'ai') {
       if (E.reviewOn()) { E.saveSettings({ aiReview: false, turbo: false }); toast('AI OFF — Nexus trades on its own, no AI calls'); }
@@ -667,7 +688,7 @@ document.addEventListener('click', async (e) => {
       if (!E.s.turbo && E.env === 'live' && !(await confirmType('Turn on Turbo AI on your LIVE account? Jev and Groq will open and close real trades (every order still passes the risk engine).', 'LIVE'))) return;
       E.saveSettings(E.s.turbo ? { turbo: false } : { turbo: true, aiReview: true }); toast(E.s.turbo ? `Turbo AI ON — ${BRAIN[E.brain()] || 'AI'} now open and close trades` : 'Turbo AI OFF — the AI keeps reviewing Nexus trades (switch AI off to stop it)', E.s.turbo ? 'win' : ''); if (E.s.turbo) E.turboTick(true);
     }
-    if (t.id === 'ver') alert(`Nexus CFDs Trader v${VERSION} (this page)\nDeployed: v${serverVer?.capital ?? '?'} · build ${serverVer?.build ?? '?'}\n${serverVer?.commitMessage ? `Commit: ${serverVer.commitMessage}\n` : ''}Strategy: ${STRATEGY_VERSION}`);
+    if (t.id === 'ver') notice(`Nexus CFDs Trader v${VERSION} (this page)\nDeployed: v${serverVer?.capital ?? '?'} · build ${serverVer?.build ?? '?'}\n${serverVer?.commitMessage ? `Commit: ${serverVer.commitMessage}\n` : ''}Strategy: ${STRATEGY_VERSION}`);
   } catch (err) { toast(err.message, 'loss'); }
   dirty = true;
 });
@@ -752,7 +773,7 @@ const pilot = mountPilot({ theme: 'cfd', fabId: 'pfab', model: pilotModel, act: 
   } else if (name === 'pause') { if(await vps.command('pause'))return; E.saveSettings({ automation: 'signals' }); toast('Paused — open positions are still managed, nothing new opens'); }
   else if (name === 'stop') {
     const n = E.positions.length;
-    if (n && !confirm(`Stop Nexus and close ${n} open position${n > 1 ? 's' : ''} now?`)) return;
+    if (n && !await ask(`Stop Nexus and close ${n} open position${n > 1 ? 's' : ''} now?`)) return;
     if(vps.enabled){await vps.command('stop');if(vps.active)return;}
     stoppedByYou = true; E.saveSettings({ automation: 'signals' });
     for (const p of [...E.positions]) await E.closePosition(p.dealId).catch((e) => toast(e.message, 'loss'));

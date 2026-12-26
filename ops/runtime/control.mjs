@@ -104,8 +104,8 @@ export function selectSession(req,p,account,environment='demo'){
  return Object.fromEntries(Object.entries(parseCookies(req)).filter(([k])=>pattern.test(k)));
 }
 export function summary(j){
- const {smartStake,smartStakePct,smartStopPct,stake,stopLoss,dailyLossLimit,takeProfit,dailyLossPct,maxOpen,riskPct}=j.settings;
- return {risk:{smartStake,smartStakePct,smartStopPct,stake,stopLoss,dailyLossLimit,takeProfit,dailyLossPct,maxOpen,riskPct},environment:j.environment,run:j.run,state:j.state,mode:j.mode,updatedAt:j.at,expires:j.expires,account:j.account,info:j.info||{},retry:j.failures};
+ const {quickScalp,firstExit,recoverExit,smartStake,smartStakePct,smartStopPct,stake,stopLoss,dailyLossLimit,takeProfit,dailyLossPct,maxOpen,riskPct}=j.settings;
+ return {risk:{quickScalp,firstExit,recoverExit,smartStake,smartStakePct,smartStopPct,stake,stopLoss,dailyLossLimit,takeProfit,dailyLossPct,maxOpen,riskPct},environment:j.environment,run:j.run,state:j.state,mode:j.mode,updatedAt:j.at,expires:j.expires,account:j.account,info:j.info||{},retry:j.failures};
 }
 export async function control(req,res){
  res.setHeader('Cache-Control','private, no-store');

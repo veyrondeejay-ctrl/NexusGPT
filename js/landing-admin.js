@@ -1,3 +1,4 @@
+import {ask} from './nexus-ui.js';
 // Home page: PIN lock, "signed in as", and — for admin PINs only — the Admin settings page (#admin).
 import { ensureUnlocked, lockNow, accountPost } from '/js/gate.js';
 import { mountInbox } from '/js/inbox.js';
@@ -150,18 +151,18 @@ function ownerPanel() {
 
 async function onClick(e) {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.copy) { try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied ✓'; } catch { prompt('Copy this:', b.dataset.copy); } return; }
+  if (b.dataset.copy) { try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied ✓'; } catch { await ask('Copy this:', 'input', b.dataset.copy); } return; }
   const act = b.dataset.a; if (!act) return;
   if (act === 'inbox') { inbox?.open(b.dataset.t || null); return; }
   const id = b.dataset.id, msg = $('#o-msg');
   try {
     if (act === 'show') { const c = b.previousElementSibling; const shown = c.textContent !== '••••••'; c.textContent = shown ? '••••••' : c.dataset.pin; b.textContent = shown ? 'Show' : 'Hide'; return; }
     if (act === 'revoke' || act === 'restore') await api({ action: act, id });
-    if (act === 'days') { const d = prompt('How many days from now should this PIN work? Leave empty for no limit.', '7'); if (d === null) return; await api({ action: 'days', id, days: d.trim() || null }); }
-    if (act === 'role') { if (!confirm(b.dataset.admin ? 'Give this PIN admin access (it will see this page)?' : 'Make this PIN a normal user?')) return; await api({ action: 'role', id, admin: !!b.dataset.admin }); }
-    if (act === 'rename') { const n = prompt('New name:'); if (!n) return; await api({ action: 'rename', id, name: n }); }
-    if (act === 'delete') { if (!confirm(`Delete ${b.dataset.n}'s PIN? Their saved logins and settings are removed.`)) return; await api({ action: 'delete', id }); }
-    if (act === 'reset') { if (!confirm(`Reset the captured ${PART[b.dataset.part]} account? The person is signed out of it and can then log into a different one.`)) return; await api({ action: 'reset', id, part: b.dataset.part }); }
+    if (act === 'days') { const d = await ask('How many days from now should this PIN work? Leave empty for no limit.', 'input','7'); if (d === null) return; await api({ action: 'days', id, days: d.trim() || null }); }
+    if (act === 'role') { if (!await ask(b.dataset.admin ? 'Give this PIN admin access (it will see this page)?' : 'Make this PIN a normal user?')) return; await api({ action: 'role', id, admin: !!b.dataset.admin }); }
+    if (act === 'rename') { const n = await ask('New name:','input'); if (!n) return; await api({ action: 'rename', id, name: n }); }
+    if (act === 'delete') { if (!await ask(`Delete ${b.dataset.n}'s PIN? Their saved logins and settings are removed.`)) return; await api({ action: 'delete', id }); }
+    if (act === 'reset') { if (!await ask(`Reset the captured ${PART[b.dataset.part]} account? The person is signed out of it and can then log into a different one.`)) return; await api({ action: 'reset', id, part: b.dataset.part }); }
     if (act === 'tg') { const r = await accountPost('owner', { action: 'connect-telegram' }); chan = r; draw(); $('#o-msg').className = 'msg ok'; $('#o-msg').textContent = `Telegram connected (${r.name}) — check your chat.`; return; }
     if (act === 'send-code') { const r = await accountPost('owner', { action: 'send', purpose: 'change' }); msg.className = 'msg ok'; msg.textContent = `Code sent to ${r.sentTo.join(' and ')}.`; return; }
     if (act === 'set-pin') {
@@ -169,7 +170,7 @@ async function onClick(e) {
       ownerNew = r.pin; await api(); draw(); return;
     }
     if (act === 'newpin') {
-      if (!confirm(`Give ${b.dataset.n} a new PIN? Their current PIN stops working straight away; their saved logins and settings stay.`)) return;
+      if (!await ask(`Give ${b.dataset.n} a new PIN? Their current PIN stops working straight away; their saved logins and settings stay.`)) return;
       const j = await api({ action: 'newpin', id }); lastNew = { pin: j.pin, name: j.name, days: '' }; flash = null; draw(); return;
     }
     flash = null; draw();
@@ -190,7 +191,7 @@ if (a?.unlocked) {
     $('#lock').onclick = () => lockNow();
     $('#news-btn').onclick = () => { if (location.hash === '#admin') location.hash = ''; setTimeout(() => document.getElementById('news')?.scrollIntoView({ behavior: 'smooth' }), 60); };
     $('#av-btn').onclick = () => pickAvatar(drawBar);
-    $('#out').onclick = () => { if (confirm('Sign this device out of Nexus, Deriv, Capital.com and Bybit? Your PIN brings them all back.')) lockNow({ signOut: true }); };
+    $('#out').onclick = async () => { if (await ask('Sign this device out of Nexus, Deriv, Capital.com and Bybit? Your PIN brings them all back.')) lockNow({ signOut: true }); };
     if (a.admin) { $('#adm-btn').onclick = () => { location.hash = location.hash === '#admin' ? '' : '#admin'; }; $('#ibx-btn').onclick = () => inbox?.open(); }
     // Phone: a round badge opens an app-style sheet with the same actions.
     let mini = $('#acct-mini');
@@ -205,13 +206,13 @@ if (a?.unlocked) {
       <button class="nbtn" data-s="news" type="button">Market news &amp; weather</button>
       <button class="nbtn" data-s="lock" type="button">Lock Nexus</button><button class="nbtn" data-s="out" type="button">Sign out on this device</button></div>`;
     mini.onclick = () => sh.classList.add('open');
-    sh.querySelector('.pane').onclick = (e) => { const b = e.target.closest('[data-s]'); if (!b) return; sh.classList.remove('open');
+    sh.querySelector('.pane').onclick = async (e) => { const b = e.target.closest('[data-s]'); if (!b) return; sh.classList.remove('open');
       if (b.dataset.s === 'inbox') inbox?.open();
       if (b.dataset.s === 'admin') location.hash = location.hash === '#admin' ? '' : '#admin';
       if (b.dataset.s === 'avatar') pickAvatar(drawBar);
       if (b.dataset.s === 'news') { if (location.hash === '#admin') location.hash = ''; setTimeout(() => document.getElementById('news')?.scrollIntoView({ behavior: 'smooth' }), 60); }
       if (b.dataset.s === 'lock') lockNow();
-      if (b.dataset.s === 'out' && confirm('Sign this device out of Nexus, Deriv, Capital.com and Bybit? Your PIN brings them all back.')) lockNow({ signOut: true }); };
+      if (b.dataset.s === 'out' && await ask('Sign this device out of Nexus, Deriv, Capital.com and Bybit? Your PIN brings them all back.')) lockNow({ signOut: true }); };
   };
   if (a.admin) {
     inbox = mountInbox();
@@ -230,7 +231,7 @@ if (a?.unlocked) {
 // "Try the demo": switch this browser to the demo profile (PIN 1234 — simulation only) and reload.
 document.getElementById('try-demo')?.addEventListener('click', async (e) => {
   const b = e.currentTarget; b.disabled = true; b.textContent = 'Opening the demo…';
-  try { await accountPost('unlock', { pin: '1234' }); location.reload(); } catch (x) { b.disabled = false; b.textContent = 'Try the demo'; alert(x.message); }
+  try { await accountPost('unlock', { pin: '1234' }); location.reload(); } catch (x) { b.disabled = false; b.textContent = 'Try the demo'; await ask(x.message,'notice'); }
 });
 // "Coming soon" launch list.
 document.getElementById('soon-f')?.addEventListener('submit', async (e) => {

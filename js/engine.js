@@ -42,12 +42,12 @@ export class Engine extends Emitter {
     conn.on('transaction', (tx) => this.onTransaction(tx));
     setInterval(() => this._watchOpen(), 5000);
     setInterval(() => {
-      if (!this.conn.connected || !shared.scope) return;
+      if (!this.conn.connected || !(shared.scope||shared.viewScope)) return;
       this.ledger.load().then(() => {
         const newlyKnown = this.ledger.open().some(t => t.account_id === this.conn.account?.account_id && t.contract_id && this.external.has(String(t.contract_id)));
         if (newlyKnown) this.reconcile();
       }).catch(() => {});
-    }, 12000);
+    }, typeof window !== "undefined" && window.document?.body ? 5000 : 12000);
     this.ai = null; this.aiVerdict = new Map(); this.lastTurbo = 0; this.turboBusy = false; this.turboRecent = []; this.lastProbFamily = null; this.turboFamIdx = -1; this.splitTurn = 0; this.brainHealth = { jev: null, groq: null, gemini: null };
     setInterval(() => this.turboTick().catch(() => {}), 3000);
   }

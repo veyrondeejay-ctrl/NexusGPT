@@ -11,8 +11,8 @@ export class Ledger extends Emitter {
     this.byId = new Map();
   }
 
-  async load() {
-    const all = (await db.allTrades()) || [];
+  async load(strict=false) {
+    const all = (await db.allTrades(strict)) || [];
     // Keep a result already received from the broker while a background sync is in flight.
     const current = this.byId;
     for (let i = 0; i < all.length; i++) {
@@ -51,10 +51,10 @@ export class Ledger extends Emitter {
   forSession(id) { return this.trades.filter((t) => t.session_id === id); }
 
   exportCSV(filter = {}) {
-    let rows = this.trades;
+    let rows = filter.rows || this.trades;
     if (filter.accountType) rows = rows.filter((t) => t.account_type === filter.accountType);
     if (filter.sessionId) rows = rows.filter((t) => t.session_id === filter.sessionId);
-    const name = `nexus-trades_${filter.accountType || 'all'}_${stamp()}.csv`;
+    const name = `nexus-trades_${filter.date || filter.accountType || 'all'}_${stamp()}.csv`;
     const admin = window.nexusAccount ? !!window.nexusAccount.admin : true;
     download(name, admin ? toCSV(rows) : toCSV(rows.map(forUser), USER_COLUMNS));
     log.info('ledger', `Exported ${rows.length} trades to ${name}`);

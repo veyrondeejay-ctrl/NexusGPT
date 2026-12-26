@@ -22,7 +22,7 @@ export async function engines(data){
  const {shared}=await import('../../js/shared.js');
  if(data.platform==='capital'){
   const {CapEngine}=await import('../../capital/js/engine.js');
-  const engine=new CapEngine();
+  const engine=new CapEngine();engine.runId=data.run;
   engine.saveSettings({...data.settings,automation:'signals'});
   return {shared,engine};
  }

@@ -162,18 +162,18 @@ export const db = {
     return result;
   },
 
-  async allTrades() {
+  async allTrades(strict=false) {
     const local = await tx('trades', 'readonly', (s) => (s ? req(s.getAll()) : Object.values(lsGet('nexus.trades', {}))));
-    if (!shared.scope) return local;
+    if (!shared.scope && !shared.viewScope) return local;
     try {
-      const scope = shared.scope;
+      const scope = shared.scope||shared.viewScope;
       const remote = await shared.trades();
-      if (scope !== shared.scope || !Array.isArray(remote)) return local;
+      if (scope !== (shared.scope||shared.viewScope) || !Array.isArray(remote)){if(strict)throw Error('Account changed');return local;}
       const remoteIds = new Set(remote.map(t => t.id));
       const changes = [];
-      const own = local.filter(t => shared.scope.platform === 'binary'
-        ? String(t.account_id) === shared.scope.account && t.account_type === shared.scope.environment
-        : String(t.accountId) === shared.scope.account && t.env === shared.scope.environment);
+      const own = local.filter(t => scope.platform === 'binary'
+        ? String(t.account_id) === scope.account && t.account_type === scope.environment
+        : String(t.accountId) === scope.account && t.env === scope.environment);
       for (const t of own) if (!remoteIds.has(t.id)) shared.publish(t).catch(() => {});
       const all = new Map(own.map(t => [t.id, t]));
       for (const t of remote) {
@@ -201,7 +201,8 @@ export const db = {
         lsSet('nexus.trades', records);
       });
       return [...all.values()];
-    } catch {
+    } catch (error) {
+      if(strict)throw error;
       return local;
     }
   },

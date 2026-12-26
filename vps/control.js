@@ -1,3 +1,4 @@
+import {ask} from '/js/nexus-ui.js';
 import {ensureUnlocked} from '/js/gate.js';
 const identity=await ensureUnlocked();
 if(!identity?.unlocked||!identity.admin||identity.demo){document.body.replaceChildren();location.replace('/');throw Error('Access denied');}
@@ -6,7 +7,7 @@ addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 const $=s=>document.querySelector(s);
 const out=$('output'),host=$('#host');
 const platforms={binary:['Deriv Binary','deriv','nexus.settings.v2'],capital:['Capital CFDs','capital','nexus.cap.settings.v1']};
-let busy=false,seq=0;
+let polling=false,busy=false,seq=0;
 const current={};
 async function api(path,body){
  const r=await fetch('/api/'+path,{method:body?'POST':'GET',cache:'no-store',signal:AbortSignal.timeout(18000),headers:{'X-Nexus':'1','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
@@ -23,7 +24,7 @@ async function command(platform,action){
   const job=current[platform];
   const body={platform,action,run:job.run};
   if(action==='resume'){
-   if(!confirm('Resume automatic '+(job.environment==='demo'?'DEMO':'REAL MONEY')+' trading on '+job.account+' with the original Server settings?'))return;
+   if(!await ask('Resume automatic '+(job.environment==='demo'?'DEMO':'REAL MONEY')+' trading on '+job.account+' with the original Server settings?'))return;
    body.confirmation=job.environment+' '+job.account;
   }
 
@@ -84,9 +85,10 @@ function render(data){
  $('section').replaceChildren(...cards);
 }
 async function refresh(){
- if(busy)return;
+ if(busy||polling)return;
+ polling=true;
  const n=++seq;
  try{const result=await api('vps');if(n===seq)render(result);}
- catch(e){if(n===seq){host.textContent='Offline · status unknown';$('section').replaceChildren();out.textContent=e.message;}}
+ catch(e){if(n===seq){host.textContent='Offline · status unknown';$('section').replaceChildren();out.textContent=e.message;}}finally{polling=false;}
 }
 await refresh();setInterval(refresh,5000);

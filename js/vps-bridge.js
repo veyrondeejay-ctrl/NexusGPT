@@ -1,7 +1,8 @@
+import {ask} from './nexus-ui.js';
 // One control surface per broker. Never infer the money mode from a saved preference.
 export function bridge(platform,selection,changed){
  const enabled=!new URLSearchParams(location.search).has('sim')&&window.nexusAccount?.unlocked===true&&window.nexusAccount?.admin===true&&!window.nexusAccount.demo;
- let job=null,seq=0,busy=false;
+ let job=null,seq=0,busy=false,polling=false;
  const current=()=>!!job&&job.mode!=='stop'&&job?.account===String(selection().account)&&job?.environment===selection().environment;
  async function request(body){
   const r=await fetch('/api/vps',{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:{'X-Nexus':'1','Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(30000)});
@@ -12,7 +13,7 @@ export function bridge(platform,selection,changed){
  function show(j){
   job=j;
   // After a reload the browser can acquire the lease before the worker reconnects.
-  if(current()&&j.state!=='Status unavailable')selection().release?.();
+  if(current()&&j.state!=='Status unavailable'){selection().release?.();document.getElementById('nexus-sync-state')?.remove?.();}
   let link=document.getElementById('admin-vps-link');
   if(!j||!enabled){link?.remove();changed();return;}
   if(!link){
@@ -25,9 +26,10 @@ export function bridge(platform,selection,changed){
   changed();
  }
  async function refresh(){
-  if(busy)return;
+  if(busy||polling)return;
+  polling=true;
   const n=++seq;
-  try{const j=await request();if(n===seq)show(j);}catch{if(n===seq)show(job?{...job,state:'Status unavailable',info:{}}:null);}
+  try{const j=await request();if(n===seq)show(j);}catch{if(n===seq)show(job?{...job,state:'Status unavailable',info:{}}:null);}finally{polling=false;}
  }
  if(enabled){setInterval(refresh,6000);setTimeout(refresh,0);addEventListener('pagehide',()=>document.getElementById('admin-vps-link')?.remove());}
  async function command(action){
@@ -45,8 +47,8 @@ export function bridge(platform,selection,changed){
    const body={action,platform,account:String(account),environment,settings,run:j.run};
    if(['start','resume'].includes(action)){
     const s=action==='resume'?j.risk:settings;
-    const risk=platform==='binary'?(s.smartStake?'Balance-based stake '+s.smartStakePct+'%, session stop '+s.smartStopPct+'%':'Base stake '+s.stake+', session stop '+s.stopLoss)+', daily limit '+s.dailyLossLimit:'Daily loss '+s.dailyLossPct+'%, base positions '+s.maxOpen+', risk % '+JSON.stringify(s.riskPct);
-    if(!confirm('Start automatic '+(environment==='demo'?'DEMO':'REAL MONEY')+' trading on the Server for '+platform+' '+account+'? '+risk+'. It continues after you disconnect.'))return true;
+    const risk=platform==='binary'?(s.smartStake?'Balance-based stake '+s.smartStakePct+'%, session stop '+s.smartStopPct+'%':'Base stake '+s.stake+', session stop '+s.stopLoss)+', daily limit '+s.dailyLossLimit:'Daily loss '+s.dailyLossPct+'%, base positions '+s.maxOpen+', risk % '+JSON.stringify(s.riskPct)+(s.quickScalp?' · Quick scalp exits at 0.25R or 60 seconds, even at a loss':'')+(s.firstExit?' · TP1 enabled':'')+(s.recoverExit?' · Previous loss + 5% early exit enabled':'');
+    if(!await ask('Start automatic '+(environment==='demo'?'DEMO':'REAL MONEY')+' trading on the Server for '+platform+' '+account+'? '+risk+'. It continues after you disconnect.'))return true;
     body.confirmation=environment+' '+account;
    }
    if(String(selection().account)!==body.account||selection().environment!==environment)throw Error('Account changed. Try again.');
@@ -56,9 +58,9 @@ export function bridge(platform,selection,changed){
   }catch(e){
    if(e.name==='TimeoutError'||e.name==='AbortError'){
     // A timed-out POST may still have reached the VPS. Refresh status, but never replay the command.
-    await refresh();
-    alert('The VPS control endpoint did not respond within 30 seconds. The command may still have completed. Check the Server status before trying again.');
-   }else alert(e.message);
+    try{show(await request())}catch{show(job?{...job,state:'Status unavailable',info:{}}:null)}
+    await ask('The server took too long to respond. Current status: '+(job?.state||'unknown')+'. Check before trying again.', 'notice');
+   }else await ask(e.message,'notice');
    return true;
   }
   finally{busy=false;}
@@ -70,7 +72,7 @@ export function bridge(platform,selection,changed){
   return job.info||null;
  },
  get sample(){return current()?{label:'Server',rtt:['Running','Paused'].includes(state())?job.info?.ping:null,event:state()==='Reconnecting'}:null},
- enabled,command,get active(){return current()},get running(){return state()==='Running'&&job.mode==='start'},get state(){return state()}};
+ enabled,command,get stoppedReason(){return job?.mode==='stop'&&job.account===String(selection().account)&&job.environment===selection().environment?job.state:null},get active(){return current()},get running(){return state()==='Running'&&job.mode==='start'},get state(){return state()}};
 }
 
 // The controller discards its live snapshot at Stop. Keep settled results visible

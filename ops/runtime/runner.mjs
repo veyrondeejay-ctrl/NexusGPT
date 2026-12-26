@@ -66,8 +66,15 @@ globalThis.fetch=async(path,init={})=>{
 };
 if(d.settings.aiReview||d.settings.turbo){
  const {turboStatus}=await import('../../js/turbo.js');
- const cfg=await turboStatus();
- if(!cfg.configured)stop('Selected AI unavailable');
+ let cfg;
+ for(let attempt=0;attempt<4;attempt++){
+  cfg=await turboStatus();
+  if(cfg.configured||!cfg.probeError)break;
+  if([401,403].includes(cfg.probeError))stop('AI authorization expired. Unlock Nexus again');
+  post({state:'Checking AI connection',info:{reason:'AI status check: '+cfg.probeError}});
+  await new Promise(resolve=>setTimeout(resolve,1000*2**attempt));
+ }
+ if(!cfg.configured)stop(cfg.probeError?'AI status unavailable: '+cfg.probeError:'No AI providers configured on Server');
  e.turboCfg=binary?()=>cfg:cfg;
 }
 const stateKey='vps.session';
