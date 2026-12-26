@@ -494,3 +494,14 @@ html, body { max-width: 100%; overflow-x: clip; }
 .stat-cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr)); }
 @media (max-width: 600px) { .watch { overflow-x: auto; } .watch-cols, .wrow { min-width: 286px; } }
 .mcell .mic { width: 22px; height: 22px; font-size: 10px; }
+
+/* Broker availability is readable without making closed markets look actionable. */
+.market-filters { gap: 4px; flex-wrap: wrap; margin-top: 3px; }
+.market-filters button { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wrow .market-state { font-weight: 600; color: var(--hi, #4de0ac); }
+.wrow.market-closed .market-state, .wrow.market-unavailable .market-state { color: var(--dim); }
+.wrow.market-closed .mic, .wrow.market-closed .nm b, .wrow.market-closed .num, .wrow.market-closed .chg { opacity: .45; filter: saturate(.15); }
+.wrow.market-unavailable .mic, .wrow.market-unavailable .nm b, .wrow.market-unavailable .num, .wrow.market-unavailable .chg { opacity: .65; filter: saturate(.35); }
+.wrow.market-closed .sell, .wrow.market-closed .buy, .wrow.market-unavailable .sell, .wrow.market-unavailable .buy { color: var(--dim); }
+.wrow.market-closed:hover .nm b, .wrow.market-closed.sel .nm b { opacity: .85; }
+.wrow.market-closed .chg svg, .wrow.market-unavailable .chg svg { visibility: hidden; }

@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
   <link rel="stylesheet" href="/capital/cap.css?v=cfds-scalp-20260928">
-  <link rel="stylesheet" href="/capital/jet.css?v=cfds-chart-20260928">
+  <link rel="stylesheet" href="/capital/jet.css?v=market-status-20261226">
   <link rel="stylesheet" href="/css/cursors.css">
   <link rel="stylesheet" href="/css/pilot.css?v=cfds-trio-20260928">
   <link rel="stylesheet" href="/css/live-guard.css?v=20260928">
@@ -51,6 +51,7 @@
       <div class="chips" id="wcats" role="group" aria-label="Market type">
         <button data-wcat="" class="on" type="button">All</button><button data-wcat="CRYPTO" type="button">Crypto</button><button data-wcat="FOREX" type="button">Forex</button><button data-wcat="INDICES" type="button">Indices</button><button data-wcat="COMMODITIES" type="button">Commodities</button>
       </div>
+      <div class="chips market-filters" role="group" aria-label="Market availability"><button class="on" data-wavail="all" aria-pressed="true" type="button">All</button><button data-wavail="open" aria-pressed="false" type="button">Open</button><button data-wavail="closed" aria-pressed="false" type="button">Closed</button><button data-wavail="unavailable" aria-pressed="false" type="button">Other</button></div>
       <div class="watch-cols"><span>Market</span><span>Sell</span><span>Buy</span><span>Chg</span></div>
       <div id="watchlist" class="watch-list"></div>
     </aside>

@@ -470,9 +470,9 @@ export class Scanner extends Emitter {
   proofBoard() {
     const rows = [];
     for (const spec of this.specs) {
-      const { ratio, provisional } = this.ratioFor(this.market.symbols[0]?.symbol, spec);
+      const { ratio, provisional, pooled, learned } = this.ratioFor(this.market.symbols[0]?.symbol, spec);
       const st = this.proofFor(spec, provisional ? null : ratio);
-      rows.push({ key: spec.key, label: spec.label, family: FAMILY_LABEL[spec.family], ratio, provisional, profitPct: (ratio - 1) * 100, payoutOk: ratio - 1 >= this.settings.get().minProfitPct / 100 - 1e-9, ...st });
+      rows.push({ key: spec.key, label: spec.label, family: FAMILY_LABEL[spec.family], ratio, provisional, payoutSource: provisional ? 'estimated' : spec.family === 'accu' ? (learned ? 'learned_accumulator' : 'accumulator_model') : pooled ? 'pooled_quote' : 'market_quote', profitPct: (ratio - 1) * 100, payoutOk: this.payoutOkFor(spec, ratio), ...st });
     }
     const rank = { PROVEN: 0, PROVING: 1, NO_DATA: 2, REJECTED: 3 };
     return rows.sort((a, b) => (b.payoutOk - a.payoutOk) || rank[a.status] - rank[b.status] || b.netPerStake - a.netPerStake);
@@ -485,11 +485,11 @@ export class Scanner extends Emitter {
     for (const b of this.proofMkt.book.values()) {
       const [symbol, ...rest] = b.key.split('|'); const specKey = rest.join('|');
       const spec = this.specs.find((x) => x.key === specKey); if (!spec) continue;
-      const { ratio, provisional } = this.ratioFor(symbol, spec);
+      const { ratio, provisional, pooled, learned } = this.ratioFor(symbol, spec);
       const st = this.proofFor(spec, provisional ? null : ratio, symbol);
-      const own = this.proofMkt.stats(b.key, { minN: this.settings.get().proofMinTrades * 2, liveRatio: provisional ? null : ratio, z: this._zMkt });
+      const own = this.proofMkt.stats(b.key, { minN: this.settings.get().proofMinTrades * 2, liveRatio: provisional ? null : ratio, z: this._zMkt, confirmN: this.settings.get().confirmTrades });
       if (own.n < 20) continue;
-      out.push({ key: b.key, symbol, label: spec.label, ...own, provenAny: st.proven });
+      out.push({ key: b.key, symbol, label: spec.label, family: FAMILY_LABEL[spec.family], ratio, provisional, payoutSource: provisional ? 'estimated' : spec.family === 'accu' ? (learned ? 'learned_accumulator' : 'accumulator_model') : pooled ? 'pooled_quote' : 'market_quote', profitPct: (ratio - 1) * 100, payoutOk: this.payoutOkFor(spec, ratio), ...own, provenAny: st.proven });
     }
     this._mb = out.sort((a, b) => (b.status === 'PROVEN') - (a.status === 'PROVEN') || b.netPerStake - a.netPerStake);
     this._mbAt = Date.now();

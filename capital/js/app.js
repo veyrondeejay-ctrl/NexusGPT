@@ -10,6 +10,7 @@ import { CapEngine } from './engine.js?v=cfds-scalp-20260928';
 import { KeepAlive } from '/js/keepalive.js';
 import { mountLiveGuard } from '/js/live-guard.js';
 import { iconKey, iconSrc } from './micons.js';
+import { marketAvailability, marketRows } from './market-visibility.js';
 import { MODES, STRATEGY_VERSION } from './shots.js';
 import { features, ema, structure } from './ind.js';
 import { health, dailyBreaker } from './risk.js';
@@ -97,7 +98,7 @@ let favs = new Set();
 try { favs = new Set(JSON.parse(localStorage.getItem('nexus.cap.fav') || '[]')); } catch { /* private mode */ }
 const saveFavs = () => { try { localStorage.setItem('nexus.cap.fav', JSON.stringify([...favs])); } catch { /* */ } };
 const starBtn = (epic) => `<button class="star ${favs.has(epic) ? 'on' : ''}" data-fav="${esc(epic)}" type="button" aria-label="${favs.has(epic) ? 'Remove from' : 'Add to'} favourites" aria-pressed="${favs.has(epic)}">${STAR}</button>`;
-let wcat = '';
+let wcat = '', wavail = 'all';
 // Recent mid prices per market (fallback for sparklines until candles arrive).
 const ticks = new Map();
 E.on('quotes', () => { for (const m of E.markets.values()) { if (!Number.isFinite(m.bid) || !Number.isFinite(m.ask)) continue; const a = ticks.get(m.epic) || []; a.push((m.bid + m.ask) / 2); if (a.length > 30) a.shift(); ticks.set(m.epic, a); } });
@@ -204,15 +205,22 @@ function topbar() {
 function watchlist() {
   const f = ($('#wsearch').value || '').toLowerCase();
   const all = [...E.markets.values()];
-  if (!sel && all.length) { sel = all[0].epic; E.chartEpic = sel; }
-  const rows = all.filter((m) => (!f || `${m.epic} ${m.name}`.toLowerCase().includes(f)) && (!wcat || m.assetClass === wcat))
-    .sort((a, b) => (favs.has(b.epic) ? 1 : 0) - (favs.has(a.epic) ? 1 : 0));
+  if (!sel && all.length) { sel = (all.find(m => marketAvailability(m).key === 'open') || all[0]).epic; E.chartEpic = sel; }
+  const { rows, counts } = marketRows(all, { search: f, category: wcat, availability: wavail, favourites: favs });
+  document.querySelectorAll('[data-wavail]').forEach(b => {
+    const key = b.dataset.wavail;
+    const label = { all: 'All', open: 'Open', closed: 'Closed', unavailable: 'Other' }[key];
+    b.textContent = label + ' ' + counts[key];
+    b.classList.toggle('on', key === wavail);
+    b.setAttribute('aria-pressed', String(key === wavail));
+  });
   paint('watchlist', rows.map((m) => {
     const shots = Object.keys(MODES).map((k) => E.shots.get(`${m.epic}|${k}`)).filter(Boolean).sort((a, b) => STATE_RANK[a.state] - STATE_RANK[b.state]);
     const best = shots[0];
-    const badge = best && STATE_RANK[best.state] <= 3 ? `<span class="badge ${best.state}">${best.state === 'WAIT_FOR_RETEST' ? 'RETEST' : best.state.replace('_', ' ')}</span>` : '';
-    return `<div class="wrow ${m.epic === sel ? 'sel' : ''}" data-epic="${esc(m.epic)}">${starBtn(m.epic)}${mIcon(m)}<div class="nm"><b>${esc(m.name)}${badge}</b><span>${esc(m.epic)}${m.status === 'TRADEABLE' ? '' : ` · ${esc(m.status || '')}`}</span></div>
-      <span class="num sell${flash(`b|${m.epic}`, m.bid)}">${px(m.epic, m.bid)}</span><span class="num buy${flash(`a|${m.epic}`, m.ask)}">${px(m.epic, m.ask)}</span><div class="chg"><span class="num ${m.change > 0 ? 'up' : m.change < 0 ? 'down' : ''}">${m.change == null ? '—' : `${m.change > 0 ? '+' : ''}${fmt(m.change)}%`}</span>${spark(m.epic, m.change)}</div></div>`;
+    const availability = marketAvailability(m);
+    const badge = availability.key === 'open' && best && STATE_RANK[best.state] <= 3 ? `<span class="badge ${best.state}">${best.state === 'WAIT_FOR_RETEST' ? 'RETEST' : best.state.replace('_', ' ')}</span>` : '';
+    return `<div class="wrow market-${availability.key} ${m.epic === sel ? 'sel' : ''}" data-epic="${esc(m.epic)}">${starBtn(m.epic)}${mIcon(m)}<div class="nm"><b>${esc(m.name)}${badge}</b><span>${esc(m.epic)} · <strong class="market-state">${esc(availability.label)}</strong></span></div>
+      <span class="num sell${availability.key === 'open' ? flash(`b|${m.epic}`, m.bid) : ''}">${px(m.epic, m.bid)}</span><span class="num buy${availability.key === 'open' ? flash(`a|${m.epic}`, m.ask) : ''}">${px(m.epic, m.ask)}</span><div class="chg"><span class="num ${m.change > 0 ? 'up' : m.change < 0 ? 'down' : ''}">${m.change == null ? '—' : `${m.change > 0 ? '+' : ''}${fmt(m.change)}%`}</span>${spark(m.epic, m.change)}</div></div>`;
   }).join('') || (all.length ? '<div class="empty">No markets match</div>' : '<div class="empty">Connect Capital.com to load markets</div>'));
 }
 
@@ -632,6 +640,7 @@ document.addEventListener('click', async (e) => {
     }
     if (t.dataset.viewChart) { selectMarket(t.dataset.viewChart); showView('trade'); return; }
     if (t.dataset.fav) { const k = t.dataset.fav; if (favs.has(k)) favs.delete(k); else favs.add(k); saveFavs(); dirty = true; return; }
+    if (t.dataset.wavail != null) { wavail = t.dataset.wavail; dirty = true; return; }
     if (t.dataset.wcat != null) { wcat = t.dataset.wcat; document.querySelectorAll('[data-wcat]').forEach((b) => b.classList.toggle('on', b === t)); }
     if (t.id === 'wall') { const w = t.closest('.watch'); w.classList.toggle('open'); t.firstChild.nodeValue = w.classList.contains('open') ? 'Show less ' : 'View all '; }
     if (t.dataset.nav) navTo(t.dataset.nav);
