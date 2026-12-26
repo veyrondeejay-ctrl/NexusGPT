@@ -16,10 +16,10 @@ export async function turboStatus() {
       if(r.ok===false)return {probeError:r.status};
       const data=await r.json();
       return typeof data?.configured==='boolean'?data:{probeError:'invalid response'};
-    }catch{return {probeError:'connection failed'}}
+    }catch(e){return {probeError:e?.name==='TimeoutError'||e?.name==='AbortError'?'timeout':'connection failed'}}
   };
   const [g, j, m] = await Promise.all([get('/api/ai/turbo'), get('/api/ai/jev'), get('/api/ai/gemini')]);
-  return { ...g, probeError:[g,j,m].find(x=>x.probeError)?.probeError, groq: !!g.configured, jev: !!j.configured, gemini: !!m.configured, jevSource: j.source || null, configured: !!(g.configured || j.configured || m.configured) };
+  return { ...g, probeError:[g,j,m].find(x=>x.probeError)?.probeError, providerStatus:Object.fromEntries([['groq',g],['jev',j],['gemini',m]].map(([key,value])=>[key,value.probeError??(value.configured?'configured':'not configured')])), groq: !!g.configured, jev: !!j.configured, gemini: !!m.configured, jevSource: j.source || null, configured: !!(g.configured || j.configured || m.configured) };
 }
 // 'both' (default) = Jev and Groq together when both keys are there; otherwise whichever one is available.
 export function pickEngine(pref, cfg = {}) {
@@ -434,3 +434,4 @@ export async function reviewTrade(platform, setup, engine, { groqCand = null, mi
   if (jev) return jev;
   throw jerr || new Error('No AI available to review');
 }
+

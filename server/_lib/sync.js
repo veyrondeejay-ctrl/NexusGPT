@@ -63,8 +63,10 @@ export async function syncTrades(req, res) {
     const i = list.findIndex((x) => x.id === t.id);
     if(i>=0 && list[i].status && list[i].status!=='open' && t.status==='open')
       return res.status(200).json({ok:true,count:list.length});
+    if (i >= 0 && JSON.stringify(list[i]) === JSON.stringify(t)) return res.status(200).json({ok:true,count:list.length});
     if (i >= 0) list[i] = t; else list.push(t);
     await store.set(k, list.length > MAX_TRADES ? list.slice(-MAX_TRADES) : list);
     res.status(200).json({ ok: true, count: list.length });
   } catch (err) { sendError(res, err); }
 }
+

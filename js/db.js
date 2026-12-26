@@ -2,9 +2,28 @@
 const DB_NAME = location.pathname.startsWith('/capital') ? 'nexus-capital' : location.pathname.startsWith('/crypto') ? 'nexus-crypto' : 'nexus';
 const DB_VER = 1;
 import { shared } from './shared.js';
+import { missingTradeBatch } from './trade-backfill.js';
 
 let dbp = null;
 let activeDb = null;
+// Historical reconciliation is lower priority than the controller heartbeat.
+// Never fan out hundreds of writes (each server write can rewrite the ledger).
+let backfillFlight = null;
+let nextBackfillAt = 0;
+function backfill(own, remote, scope, corrections=[]) {
+  if (!shared.scope || shared.scope !== scope || backfillFlight || Date.now() < nextBackfillAt) return;
+  const rows = [...corrections.slice(0,5), ...missingTradeBatch(own,remote,Math.max(0,5-corrections.length))];
+  if (!rows.length) return;
+  nextBackfillAt = Date.now()+12000;
+  backfillFlight = (async () => {
+    for (const row of rows) {
+      if (shared.scope !== scope) break;
+      await shared.publish(row);
+      await new Promise(r=>setTimeout(r,200));
+    }
+  })().catch(()=>{}).finally(()=>{backfillFlight=null;});
+}
+
 
 function clearCachedDb(db = null) {
   if (db && activeDb && db !== activeDb) return;
@@ -169,23 +188,23 @@ export const db = {
       const scope = shared.scope||shared.viewScope;
       const remote = await shared.trades();
       if (scope !== (shared.scope||shared.viewScope) || !Array.isArray(remote)){if(strict)throw Error('Account changed');return local;}
-      const remoteIds = new Set(remote.map(t => t.id));
       const changes = [];
       const own = local.filter(t => scope.platform === 'binary'
         ? String(t.account_id) === scope.account && t.account_type === scope.environment
         : String(t.accountId) === scope.account && t.env === scope.environment);
-      for (const t of own) if (!remoteIds.has(t.id)) shared.publish(t).catch(() => {});
+      const corrections = [];
       const all = new Map(own.map(t => [t.id, t]));
       for (const t of remote) {
         const saved = all.get(t.id);
         // A lagging cloud copy of an open trade must not roll back a local settlement.
         if (saved?.status && saved.status !== 'open' && t.status === 'open') {
-          shared.publish(saved).catch(() => {});
+          corrections.push(saved);
           continue;
         }
         all.set(t.id, t);
         if (!saved || JSON.stringify(saved) !== JSON.stringify(t)) changes.push(t);
       }
+      backfill(own, remote, scope, corrections);
       // The worker's fallback is a synchronous SQLite JSON blob. Write it once per sync.
       if (changes.length) await tx('trades', 'readwrite', (s) => {
         if (s) { for (const t of changes) s.put(t); return; }
@@ -244,3 +263,4 @@ function lsGet(k, d) {
 function lsSet(k, v) {
   try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* quota */ }
 }
+

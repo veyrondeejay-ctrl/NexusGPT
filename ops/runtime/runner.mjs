@@ -67,14 +67,19 @@ globalThis.fetch=async(path,init={})=>{
 if(d.settings.aiReview||d.settings.turbo){
  const {turboStatus}=await import('../../js/turbo.js');
  let cfg;
- for(let attempt=0;attempt<4;attempt++){
+ for(let attempt=0;;attempt++){
+  if(Date.now()>=d.expires)stop('Authorization expired');
   cfg=await turboStatus();
-  if(cfg.configured||!cfg.probeError)break;
-  if([401,403].includes(cfg.probeError))stop('AI authorization expired. Unlock Nexus again');
-  post({state:'Checking AI connection',info:{reason:'AI status check: '+cfg.probeError}});
-  await new Promise(resolve=>setTimeout(resolve,1000*2**attempt));
+  if(cfg.configured)break;
+  if(!cfg.probeError)stop('No AI providers configured on Server');
+  const statuses=Object.values(cfg.providerStatus||{});
+  if(statuses.length===3&&statuses.every(s=>[401,403].includes(s)))stop('AI authorization expired. Unlock Nexus again');
+  post({state:'Checking AI connection',connected:false,ready:false,info:{reason:'AI status unavailable: '+cfg.probeError,providerStatus:cfg.providerStatus}});
+  // A server outage must not permanently kill an otherwise valid session. No market
+  // or order connection is started until a provider status is actually confirmed.
+  if(!binary&&attempt>=3)stop('AI status unavailable: '+cfg.probeError);
+  await new Promise(resolve=>setTimeout(resolve,Math.min(30000,1000*2**Math.min(attempt,5))));
  }
- if(!cfg.configured)stop(cfg.probeError?'AI status unavailable: '+cfg.probeError:'No AI providers configured on Server');
  e.turboCfg=binary?()=>cfg:cfg;
 }
 const stateKey='vps.session';
@@ -170,3 +175,4 @@ function beat(){
  post({state,connected,ready,info});
 }
 beat();setInterval(beat,3000);
+

@@ -8,8 +8,8 @@ export function runtime(data){
  }});
  const id=createHash('sha256').update(data.platform+':'+data.environment+':'+data.account).digest('hex');
  const db=new DatabaseSync(data.root+'/'+id+'.db');
- db.exec('CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY,v TEXT)');
- const get=db.prepare('SELECT v FROM state WHERE k=?'),put=db.prepare('INSERT OR REPLACE INTO state VALUES(?,?)'),del=db.prepare('DELETE FROM state WHERE k=?');
+ db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=3000; CREATE TABLE IF NOT EXISTS state(k TEXT PRIMARY KEY,v TEXT)');
+ const get=db.prepare('SELECT v FROM state WHERE k=?'),put=db.prepare('INSERT INTO state(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE state.v<>excluded.v'),del=db.prepare('DELETE FROM state WHERE k=?');
  const storage={getItem:k=>get.get(k)?.v??null,setItem:(k,v)=>put.run(k,String(v)),removeItem:k=>del.run(k)};
  const session=new Map();
  const events=new EventTarget();
@@ -36,3 +36,4 @@ export async function engines(data){
  engine.turboCfg=()=>({configured:false});
  return {shared,engine,market,scanner,conn,ledger};
 }
+
