@@ -53,6 +53,7 @@ export const DEFAULT_SETTINGS = {
   turbo: false,            // Turbo AI: the AI trades (its own picks); also switches the AI reviewer on
   aiReview: false,         // AI on: every trade Nexus wants to place is reviewed by the AI first (Nexus + Jev / Groq)
   reviewLowCut: true,      // Reviewer mode: Nexus only trades the types with the smallest house cut (Rise/Fall, Even/Odd, Over 3/4, Under 5/6)
+  entryFilter: 'proven',
   turboFree: false,        // Turbo on free rein (experiment, off by default): the AI picks from every live signal and always picks one
   turboEngine: 'both',     // Turbo AI brain: 'both' (Jev shortlists, Groq decides), 'jev' or 'groq'
   turboEveryS: 15,

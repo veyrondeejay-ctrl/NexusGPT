@@ -1,3 +1,4 @@
+import { failure, pauseLane } from '/js/runtime-health.js';
 import {earlyExit,recoveryFor} from './exits.js';
 // Nexus Capital engine: Market Data Hub → Candles/Features → Nexus Shots → Validator → Portfolio/Risk
 // Arbiter → Execution → Broker Confirmation → Position Manager → Exit → Telemetry.
@@ -154,19 +155,22 @@ export class CapEngine extends Emitter {
   async pollQuotes() {
     if (!this.markets.size) { if (Date.now() - (this._marketsTry || 0) > 15000) { await this.loadMarkets(); this.emit('change'); } return; }
     const epics = [...this.markets.keys()];
+    const updated = new Set();
     try {
       const r = await this.api.get(`/api/v1/markets?epics=${encodeURIComponent(epics.join(','))}`, 3);
       if (!r.markets?.length) throw new Error('No market quotes returned');
-      for (const m of r.markets || []) this.markets.set(m.epic, { ...this.markets.get(m.epic), ...this._quote(m) });
+      for (const m of r.markets || []) { updated.add(m.epic); this.markets.set(m.epic, { ...this.markets.get(m.epic), ...this._quote(m) }); }
     } catch (e) {
       // A bad watchlist member or failed batch must not freeze the market being watched.
-      const epic = this.chartEpic || epics[0];
+      this.fallbackIndex = ((this.fallbackIndex ?? -1) + 1) % epics.length;
+      const epic = epics[this.fallbackIndex];
+      updated.add(epic);
       if (!epic) throw e;
       const r = await this.api.get(`/api/v1/markets/${encodeURIComponent(epic)}`, 3);
       const m = { ...r.snapshot, epic, instrumentName: r.instrument?.name, instrumentType: r.instrument?.type };
       this.markets.set(epic, { ...this.markets.get(epic), ...this._quote(m) });
     }
-    for (const e of epics) this._liveCandles(e);
+    for (const e of updated) this._liveCandles(e);
     for (const e of epics) this.evaluate(e);
     this.emit('quotes');
   }
@@ -188,12 +192,14 @@ export class CapEngine extends Emitter {
     try {
     const now = Date.now();
     const due = [];
+    const intervals = new Map();
     for (const epic of new Set([...this.markets.keys(), ...this.positions.map((p) => p.epic)])) for (const res of this.neededRes()) {
       const k = `${epic}|${res}`;
       const have = this.candles.get(k);
       const stale = this.markets.get(epic)?.status === 'TRADEABLE' && have?.length && now - have.at(-1).t > 2 * TF_MS[res];
-      const interval = stale ? 15000 : RES_REFRESH[res];
+      const interval = stale || (have?.length || 0) < 60 ? 15000 : RES_REFRESH[res];
       if (this.lastFetch[k] && now - this.lastFetch[k] < interval / (window.__capTimeScale || 1)) continue;
+      intervals.set(k,interval);
       due.push(k);
     }
     const visible = `${this.chartEpic}|${this.chartRes}`;
@@ -203,7 +209,7 @@ export class CapEngine extends Emitter {
       const [epic, res] = k.split('|');
       const have = this.candles.get(k);
       try {
-        const r = await this.api.get(`/api/v1/prices/${encodeURIComponent(epic)}?resolution=${res}&max=${have ? 30 : 250}`, 6);
+        const r = await this.api.get(`/api/v1/prices/${encodeURIComponent(epic)}?resolution=${res}&max=${have?.length >= 60 ? 30 : 250}`, 6);
         const fresh = (r.prices || []).map((p) => {
           const mid = (x) => (num(x?.bid) + num(x?.ask ?? x?.bid)) / 2;
           const raw = p.snapshotTimeUTC || p.snapshotTime || '';
@@ -215,8 +221,7 @@ export class CapEngine extends Emitter {
         this.candles.set(k, [...merged.values()].sort((a, b) => a.t - b.t).slice(-300));
         this.evaluate(epic);
       } catch {
-        const retry = this.markets.get(epic)?.status === 'TRADEABLE' && have?.length && now - have.at(-1).t > 2 * TF_MS[res] ? 15000 : RES_REFRESH[res];
-        this.lastFetch[k] = now - retry + 10000;
+        this.lastFetch[k] = now - intervals.get(k) + 10000;
       }
     }
     this.emit('change');
@@ -294,7 +299,7 @@ export class CapEngine extends Emitter {
     if (!brain) return { tone: 'bad', progress: 0, text: 'No AI available' };
     if (L.busy && L.stage) { const el = now - L.stage.at; const exp = L.stage.s === 'trio' ? 9000 : L.stage.s === 'gemini' ? 6000 : L.stage.s === 'groq' ? 5000 : L.stage.s === 'trade' ? 3000 : 1500;
       return { tone: 'work', progress: Math.min(0.95, el / exp), text: `${({ jev: 'Jev is reviewing the book', groq: 'Groq is deciding', gemini: 'Gemini AI is deciding', trio: 'Groq and Gemini AI are deciding', trade: 'Placing / closing', scan: 'Gathering shots' })[L.stage.s] || 'Working'} · ${(el / 1000).toFixed(1)} s` }; }
-    if (now < L.backoff) return { tone: 'warn', progress: 1 - (L.backoff - now) / Math.max(1, L.backoff - L.backoffFrom), text: `Paused — rate-limited, back in ${Math.ceil((L.backoff - now) / 1000)} s` };
+    if (now < L.backoff) return { tone: 'warn', progress: 1 - (L.backoff - now) / Math.max(1, L.backoff - L.backoffFrom), text: `Paused — ${L.pauseReason || "rate-limited"}, back in ${Math.ceil((L.backoff - now) / 1000)} s` };
     if (brain === 'groq' && !groqPace.ready()) return { tone: 'ok', progress: 1 - Math.min(1, groqPace.waitS() / Math.max(60, groqPace.gapS())), text: `Pacing the free daily budget — next call in ${groqPace.waitS()} s${L.ai?.summary ? ` · last: ${L.ai.summary}` : ''}` };
     const every = this.s.turboEveryS * 1000, since = now - L.last;
     return { tone: L.ai?.error ? 'bad' : 'ok', progress: L.last ? Math.min(1, since / every) : 0, text: L.ai?.error ? `Last round failed: ${L.ai.error}` : `Next review in ${Math.max(0, Math.ceil((every - since) / 1000))} s${L.ai?.summary ? ` · last: ${L.ai.summary}` : ''}` };
@@ -329,6 +334,8 @@ export class CapEngine extends Emitter {
       if (!shots.length && !pos.length) { L.ai = { at: Date.now(), summary: pMode !== 'normal' ? `Learning (${pMode}: ${ls.platformWhy || ls.why}) — waiting for a stronger setup` : 'Nothing worth reviewing', brain: who }; return; }
       const cand = shots.map((s) => ({ id: s.id, market: s.name || s.epic, mode: s.mode, dir: s.dirTxt, state: s.state, score: s.score, rr: +s.rr.toFixed(2), spreadRiskPct: +(s.spreadRisk * 100).toFixed(1), regime: s.regime, extATR: +s.ext.toFixed(2) }));
       const r = await askCapital(brain, cand, pos, { slots, onStage: setStage, lessons: lessons.forAI('cfds') });
+      if (r.error) throw Object.assign(new Error(r.error),{status:r.status,retryAfterSec:r.retryAfterSec});
+      L.failures=0;
       for (const v of r.votes || []) {
         if (v.take) this.markAnalysis({ epic: String(v.take.id).split('|')[0], by: v.by, action: 'PICK', price: this.markets.get(String(v.take.id).split('|')[0])?.bid, reason: v.take.reason });
         for (const close of v.closes || []) { const plan = this.plans.get(close.id); if (plan) this.markAnalysis({ epic: plan.epic, by: v.by, action: 'CLOSE VOTE', price: this.markets.get(plan.epic)?.bid, reason: close.reason }); }
@@ -366,7 +373,7 @@ export class CapEngine extends Emitter {
       }
     } catch (e) {
       L.ai = { at: Date.now(), error: e.message, brain: who }; this.ai = L.ai;
-      if (e.status === 429) { const w = (e.retryAfterSec || 60) * 1000; L.backoffFrom = Date.now(); L.backoff = Date.now() + Math.min(w, 30 * 60e3); }
+      pauseLane(L,failure(e.status,e.message),e.retryAfterSec);
       log.warn('turbo', `${LABEL[who] || 'Turbo AI'} unavailable: ${e.message}`);
     } finally { L.busy = false; L.stage = null; this.emit('change'); }
   }
@@ -488,7 +495,7 @@ export class CapEngine extends Emitter {
       const dec = md.snapshot?.decimalPlacesFactor ?? 5;
       Object.assign(m, { rules, marginPct: md.instrument?.marginFactorUnit === 'PERCENTAGE' ? md.instrument.marginFactor : 5, currency: md.instrument?.currency, decimals: dec, overnight: md.instrument?.overnightFee ? { long: num(md.instrument.overnightFee.longRate), short: num(md.instrument.overnightFee.shortRate) } : m.overnight, bid: num(md.snapshot?.bid), ask: num(md.snapshot?.offer), status: md.snapshot?.marketStatus });
       const fresh = evaluateShot(shot.epic, shot.mode, this.frames(shot.epic), m, { maxSpreadRisk: this.s.maxSpreadRisk, minScore: this.s.minScore, chaseATR: this.s.chaseATR });
-      const stillValid = fresh.state === 'PRIME' || (fresh.state === 'ENTRY_ZONE' && fresh.dir === shot.dir && fresh.rr >= MODES[shot.mode].minRR && fresh.spreadRisk <= (shot.mode === 'SCALP' ? Math.min(this.s.maxSpreadRisk, 0.14) : this.s.maxSpreadRisk));
+      const stillValid = (fresh.state === 'PRIME' && fresh.dir === shot.dir) || (fresh.state === 'ENTRY_ZONE' && fresh.dir === shot.dir && fresh.rr >= MODES[shot.mode].minRR && fresh.spreadRisk <= (shot.mode === 'SCALP' ? Math.min(this.s.maxSpreadRisk, 0.14) : this.s.maxSpreadRisk));
       if (!manual && !stillValid) { this._telemetry(fresh, 'EXPIRED_AT_EXECUTION'); log.info('capital', `${shot.epic}: setup changed at the live price (${fresh.state} ${fresh.reasons?.join(',')}) — not executed`); return null; }
       const plan = stillValid ? fresh : shot;
       const v = this.validate(plan);

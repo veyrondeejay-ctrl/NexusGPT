@@ -153,6 +153,10 @@ function beat(){
  const info=binary?{open:e.open.size,balance:conn.balance,currency:conn.currency,ping:conn.socket?.latency,markets:market.buffers.size,pl:e.rs?.sessionPL||0}
  :{open:e.positions.length,balance:e.account?.balance?.balance,currency:e.account?.currency,ping:e.api.stats.lastLatency,markets:e.markets.size,pl:e.positions.reduce((s,p)=>s+(p.upl||0),0)};
  if(binary){
+  info.maxConcurrent=e.s.maxConcurrent;
+  info.entryFilter=e.s.entryFilter;
+  info.openContracts=Array.from(e.open.values(),({symbol,label,origin,role,stake,payout,placed_at,contract_type})=>
+    ({symbol,label,origin,role,stake,payout,placed_at,contract_type,status:'open'}));
   if(e.rs){
    const {placed,wins,losses}=e.rs;
    info.counts={placed,wins,losses};
@@ -163,7 +167,7 @@ function beat(){
     const h=e.brainHealth[key];
     const a=e.s.turbo?e.aiStatus(Date.now(),key):null;
     return {key,ok:h?.ok,at:h?.at,progress:a?.progress,
-     text:h?.ok===false?(h.keyProblem?'Check provider credentials':'Last call failed'):
+     text:h?.ok===false?(h.reason || (h.keyProblem?'Check provider credentials':'Last call failed')):
       e.lane(key)?.ai?.error?'Last round failed':String(a?.text||'Reviewing qualified entries').replace(/https?:\/\/\S+/g,'').slice(0,180),
      used:key==='groq'?pace.used():undefined};
    });
@@ -174,6 +178,17 @@ function beat(){
    state!=='Reconnecting'?state:!conn.connected?'Deriv account '+conn.state:
    market.state!=='live'?feedProgress(market):'Checking open contracts';
  }
+ if(!binary)try{
+  const open=[...e.markets.values()].filter(m=>m.status==='TRADEABLE').length;
+  const scalp=[...e.shots.values()].filter(s=>s.mode==='SCALP' && e.markets.get(s.epic)?.status==='TRADEABLE');
+  const counts=new Map();
+  for(const s of scalp){
+   const why=s.state==='PRIME' ? (e.validate(s).reasons[0] || 'Qualified') : (s.reasons?.[0] || s.state);
+   counts.set(why,(counts.get(why)||0)+1);
+  }
+  info.scalp={enabled:!!e.s.modes.SCALP,quick:!!e.s.quickScalp,open,scanned:scalp.length,
+   leading:[...counts].sort((a,b)=>b[1]-a[1])[0]?.[0] || 'Waiting for data'};
+ }catch{delete info.scalp}
  info.analysis=analysis();
  post({state,connected,ready,info});
 }

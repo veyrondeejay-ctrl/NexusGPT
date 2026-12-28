@@ -8,7 +8,7 @@ export function choosePooled(specs, symbols, supports, prices, failures, now, tt
   for (let i = 0; i < specs.length; i++) {
     const index = (cursor + i) % specs.length, spec = specs[index];
     if (spec.family === 'accu' || now - (prices.get(spec.key)?.at ?? -Infinity) < ttl || (failures.get('*|' + spec.key) || 0) > now) continue;
-    const candidates = symbols.filter(s => supports(s, spec.type) && (failures.get(s + '|' + spec.key) || 0) <= now);
+    const candidates = symbols.filter(s => supports(s, spec.type, spec) && (failures.get(s + '|' + spec.key) || 0) <= now);
     if (candidates.length) return {symbol:candidates[index % candidates.length],spec,pooled:true,next:(index+1)%specs.length};
   }
   return null;

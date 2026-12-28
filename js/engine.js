@@ -1,3 +1,4 @@
+import { failure, pauseLane, settledCopy, eligible, allowedEntry } from './runtime-health.js';
 import { brokerSettlement, needsSettlementReview } from './settlement-time.js';
 // Trading engine: entry → burst while the window stays open → rotate after a loss.
 // Every decision is logged; every contract is recorded in the ledger.
@@ -24,6 +25,10 @@ export class Engine extends Emitter {
     this.window = null;
     this.cooldowns = new Map(); // key -> until(ms)
     this.open = new Map();      // contract_id -> trade
+    ledger.on?.('change', () => {
+      if (this.running) return; // Active traders settle through broker callbacks for risk accounting.
+      for (const [id,t] of this.open) if (settledCopy(t,ledger.byId?.get(t.id))) this.open.delete(id);
+    });
     this.buying = false;
     this.reconciled = false;
     this.resultSync = { at: null, error: null, matched: 0, pending: 0 };
@@ -233,6 +238,7 @@ export class Engine extends Emitter {
   }
   // Why Nexus isn't trading right now — one plain line for the dashboard.
   waitReason() {
+    if (this.s.entryFilter === 'ai' && !this.s.turbo) return {tone:'warn',text:'AI picks only requires Turbo. No automatic entries.'};
     const s = this.s, sc = this.scanner, pc = (x) => `${(x * 100).toFixed(1)}%`;
     if (!this.conn.connected) return { tone: 'bad', text: 'Link your Deriv account to start' };
     if (!this.running && this.lastGuard) return { tone: 'warn', text: this.lastGuard };
@@ -278,8 +284,8 @@ export class Engine extends Emitter {
     return sp.family === 'overunder' && ((sp.type === 'DIGITOVER' && (b === 3 || b === 4)) || (sp.type === 'DIGITUNDER' && (b === 5 || b === 6)));
   }
   familyOn(c) { return !!(c?.spec?.family && this.s.families[c.spec.family] === true); }
-  typeOk(c) { return this.familyOn(c) && (this.mode() !== 'review' || !this.s.reviewLowCut || this.lowCut(c)); }
-  aiInCharge() { return false; } // Nexus keeps trading in Turbo too — every one of its trades goes through the AI review
+  typeOk(c) { return eligible(this.s.entryFilter,c) && this.familyOn(c) && (this.mode() !== 'review' || !this.s.reviewLowCut || this.lowCut(c)); }
+  aiInCharge() { return this.s.entryFilter === 'ai'; }
   turboRoom(stake) {
     if (this.takeover()) return true; // takeover: the normal session stop-loss / limits govern AI trades
     const rs = this.rs; if (!rs) return false;
@@ -293,7 +299,7 @@ export class Engine extends Emitter {
   // Free rein (experiment, off by default): the AI chooses from every setup that is signalling with a positive lift and
   // pays 5 %+, not held back by Nexus's proof checks — how Groq traded when it placed lots of trades. Its picks lost
   // ~40¢ per $1 staked in testing. Off: proven / probation setups only. Works on Demo and Real.
-  freeRein() { return !!(this.s.turbo && this.s.turboFree); }
+  freeRein() { return !!(this.s.turbo && this.s.entryFilter === 'free'); }
   turboCandidates(L = this.lane('main'), avoid = new Set()) {
     const recentM = this.turboRecent.map((r) => r.symbol);
     const keepAvoid = (c) => this.freeRein() || !avoid.has(c.spec.label);
@@ -304,7 +310,7 @@ export class Engine extends Emitter {
     const s = this.s, probOk = this.probationOpen(), now = Date.now(), busy = new Set([...this.open.values()].map((t) => t.cand_key));
     const pool = this.scanner.ranked((c) => this.typeOk(c) && !c.provisional && c.payoutOk && c.signalling && !this.isCooling(c) && !this.accuBusy(c) && keepAvoid(c)
       && ((c.state === 'READY' && c.evCons * 100 >= s.minEdgePct) || (c.state === 'PROBATION' && probOk && (this.strikes.get(c.spec.key) || 0) < s.probationStrikes)));
-    if (s.strategiesOn) {
+    if (s.strategiesOn && s.entryFilter !== 'ai') {
       const stratPool = this.scanner.strategyRanked((c) => c.state === 'SIGNAL' && !c.provisional && this.typeOk(c) && now - c.at < 5000 && !busy.has(c.key) && !this.isCooling(c) && !this.accuBusy(c) && keepAvoid(c));
       pool.push(...stratPool);
     }
@@ -358,7 +364,7 @@ export class Engine extends Emitter {
       return { ...base, tone: 'work', current: idx(st.stage), progress: Math.min(0.95, el / expect), text: `${({ shortlist: 'Building the shortlist', jev: 'Jev is voting', groq: 'Groq is deciding', gemini: 'Gemini AI is deciding', trade: 'Placing the trade' })[st.stage] || 'Working'}${st.detail ? ` — ${st.detail}` : ''} · ${(el / 1000).toFixed(1)} s`, slow: el > expect * 3 };
     }
     const fmt = (sec) => (sec >= 60 ? `${Math.floor(sec / 60)}m ${sec % 60}s` : `${sec} s`);
-    if (now < L.backoff) { const left = Math.ceil((L.backoff - now) / 1000); return { ...base, tone: 'warn', current: 0, progress: 1 - (L.backoff - now) / Math.max(1, L.backoff - (L.backoffFrom || now - 1)), text: `Paused — rate-limited, back in ${fmt(left)}` }; }
+    if (now < L.backoff) { const left = Math.ceil((L.backoff - now) / 1000); return { ...base, tone: 'warn', current: 0, progress: 1 - (L.backoff - now) / Math.max(1, L.backoff - (L.backoffFrom || now - 1)), text: `Paused — ${L.pauseReason || "rate-limited"}, back in ${fmt(left)}` }; }
     if (brain === 'groq' && !groqPace.ready()) { const w = groqPace.waitS(); return { ...base, tone: 'ok', current: 0, progress: 1 - Math.min(1, w / Math.max(60, groqPace.gapS())), text: `Pacing the free daily budget — next call in ${fmt(w)}${L.result ? ` · last: ${L.result.text}` : ''}` }; }
     const every = L.everyMs || s.turboEveryS * 1000;
     const since = now - (L.last || 0);
@@ -370,7 +376,7 @@ export class Engine extends Emitter {
   async turboTick(force = false) {
     const s = this.s;
     // The AI only works while automation is running — no AI calls (or credits) while Nexus is stopped.
-    if (!s.turbo || !this.running || !this.conn.connected) return;
+    if (s.entryFilter === 'nexus' || !s.turbo || !this.running || !this.conn.connected) return;
     groqPace.budget = s.groqDailyTokens || 540000;
     for (const [k, brain] of this.activeLanes()) this.runLane(k, brain, force).catch(() => {}); // lanes run independently
   }
@@ -408,13 +414,20 @@ export class Engine extends Emitter {
       const ctxt = { lessons: lessons.forAI('binary'), mode: takeover ? 'takeover' : 'assist', free: this.freeRein(), sessionPL: this.rs?.sessionPL ?? 0, open: this.open.size, slots: s.maxConcurrent, stake: s.stake, account: this.conn.type, recentPicks: this.turboRecent.slice(-6).map((r) => `${r.family}@${r.symbol}`) };
       const r = await askTurbo('deriv', cand, ctxt, brain, (stg) => this._aiStage(L, stg, stg === 'jev' ? `${cand.length} ${round ? round.family : ''} setups` : ''));
       if (!r.cached) aiCalls.add('turbo', r.brain || brain, 'turbo');
-      const mark = (who, ok, err, status) => { this.brainHealth[who] = { ok, at: Date.now(), err: err || null, keyProblem: status === 401 || /401|rejected|NoKey|not linked/i.test(err || '') }; };
+      const mark = (who, ok, err, status) => { this.brainHealth[who] = { ok, at: Date.now(), err: err || null, reason: ok ? null : failure(status,err), keyProblem: status === 401 || /401|rejected|NoKey|not linked/i.test(err || '') }; };
       if (brain === 'jev' || brain === 'both') { if (r.jevError) mark('jev', false, r.jevError, r.jevStatus); else mark('jev', true); }
       if (brain === 'groq' && r.error) mark('groq', false, r.error, r.status);
       else if (brain === 'groq' || (brain === 'both' && r.brain === 'both') || (brain === 'both' && r.brain === 'groq')) mark('groq', true);
       if (brain === 'gemini' || brain === 'trio') mark('gemini', !r.error, r.error, r.status);
       if (brain === 'trio') for (const k of ['jev', 'groq', 'gemini']) mark(k, r.availableBrains?.includes(k), r.availableBrains?.includes(k) ? null : 'Unavailable this round');
-      if (r.groqError) mark('groq', false, r.groqError);
+      if (r.groqError) mark('groq', false, r.groqError,r.groqStatus);
+      const health = this.brainHealth[brain];
+      if (health?.ok === false && ['jev','groq','gemini'].includes(brain)) {
+        pauseLane(L,health.reason,r.retryAfterSec);
+        L.result = {text:health.reason,tone:'warn'};
+        return;
+      }
+      L.failures = 0;
       const who = r.brain || brain;
       L.ai = { at: Date.now(), brain: who, agree: r.agree, round, model: r.model, latencyMs: r.latencyMs, summary: r.summary, decisions: r.decisions, mode: ctxt.mode };
       this.ai = L.ai; // latest round overall
@@ -425,7 +438,7 @@ export class Engine extends Emitter {
       const c = take && (this.scanner.get(take.id) || this.scanner.stratCands?.get(take.id));
       const pickName = c ? `${c.spec.label} on ${c.symbol}` : take?.id || '';
       L.result = take ? { text: `picked ${pickName}`, tone: 'ok' } : { text: 'skipped all', tone: 'warn' };
-      if (!take || !c || !this.running || !(takeover || c.state !== 'READY')) return;
+      if (!take || !c || s.entryFilter !== this.s.entryFilter || !this.running || !(takeover || c.state !== 'READY')) return;
       if (!this.turboRoom(s.stake)) { L.result = { text: `picked ${pickName} — loss budget used`, tone: 'warn' }; return; }
       if (this.open.size >= s.maxConcurrent) { L.result = { text: `picked ${pickName} — all slots busy`, tone: 'warn' }; return; }
       this.claimed.add(c.key);
@@ -444,7 +457,7 @@ export class Engine extends Emitter {
     } catch (e) {
       const who = brain === 'both' ? 'groq' : brain;
       this.brainHealth[who] = { ok: false, at: Date.now(), err: e.message, keyProblem: e.status === 401 || /401|rejected|NoKey|not linked/i.test(e.message || '') };
-      if (e.status === 429) { L.backoffFrom = Date.now(); L.backoff = Date.now() + Math.min(600, e.retryAfterSec || 20) * 1000; } // only this lane pauses
+      this.brainHealth[who].reason = failure(e.status,e.message); pauseLane(L,this.brainHealth[who].reason,e.retryAfterSec); // only this lane pauses
       L.ai = { at: Date.now(), brain, error: e.status === 429 ? `${brain === 'groq' ? 'Groq' : 'Jev'} is rate-limited` : e.message, decisions: [] };
       L.result = { text: 'failed', tone: 'bad' };
       log.warn('turbo', `${brain} lane: ${e.message}${this.takeover() ? ' — other lanes / Nexus keep trading' : ''}`);
@@ -568,6 +581,10 @@ export class Engine extends Emitter {
     const wnd = role === 'manual' || (role === 'turbo' && !meta?.burst) ? null : this.window; // an AI pick opens its own window after it fills
     const isAccu = c.spec.family === 'accu';
     try {
+      if (!allowedEntry(s,c,role)) {
+        this._block('entry_filter',{key:c.key});
+        return null;
+      }
       if (!this.familyOn(c)) {
         this._block('type_disabled', { key: c.key, family: c.spec.family });
         if (role === 'manual') throw new Error('This trade type is switched off in Automation & Risk');
@@ -620,6 +637,11 @@ export class Engine extends Emitter {
       if (!isAccu && ratio > 0) this.scanner.payouts.set(`${c.symbol}|${c.spec.key}`, { ratio, at: Date.now(), src: 'proposal' });
       // Final gate on the fresh quote: payout still pays enough and the proven record still beats it.
       const liveEvCons = c.proofLb * ratio - 1;
+      if (role !== 'manual' && s.entryFilter === 'proven' &&
+          (!Number.isFinite(liveEvCons) || liveEvCons <= 0 || liveEvCons * 100 < s.minEdgePct)) {
+        this._block('fresh_proof_gate',{key:c.key});
+        return null;
+      }
       if (free) { // Turbo on free rein is an explicit experimental setting
         if (!isAccu && (ratio - 1) * 100 < 5) { this._block('low_payout', { key: c.key, profitPct: round2((ratio - 1) * 100) }); if (wnd) wnd.closed = true; return null; }
       } else if (role !== 'manual') {
@@ -656,6 +678,14 @@ export class Engine extends Emitter {
         device: this.s.deviceLabel || deviceGuess(), nexus_version: VERSION, settings_hash: this.session.settingsHash, settings: this.settingsStore.tradingSnapshot(),
       };
 
+      if (role !== 'manual') {
+        const latest = this.scanner.get(c.key) || this.scanner.stratCands?.get(c.key);
+        if (!this.running || this.rs !== rs || s.entryFilter !== this.s.entryFilter ||
+            !allowedEntry(this.s, latest, role)) {
+          this._block('entry_filter_changed',{key:c.key});
+          return null;
+        }
+      }
       this.lastBuyAttempt = { t: Date.now(), symbol: c.symbol, trade, rs };
       const buy = await sock.send({ buy: p.id, price: Number(p.ask_price) }, { timeout: 15000 });
       const b = buy.buy;
@@ -683,14 +713,17 @@ export class Engine extends Emitter {
       if (trade._pendingPoc) { const pp = trade._pendingPoc; delete trade._pendingPoc; this.onPoc(trade, pp); }
       return trade;
     } catch (e) {
-      if (e.code === 'LocalRateLimit') { // our own budget held the quote back — not a broker refusal
+      if (e.code === 'LocalRateLimit') { this._block('local_request_limit',{key:c.key}); // our own budget held the quote back — not a broker refusal
         if (wnd) wnd.closed = true;
         if (role === 'manual') throw e;
         return null;
       }
       if (e.code && !['Timeout', 'Disconnected'].includes(e.code)) this.lastBuyAttempt = null; // Deriv refused: nothing was bought
       log.error('engine', `Trade failed on ${c.symbol} ${c.spec.label}: ${e.message}`, { code: e.code, role });
-      this._block('api_error', { key: c.key, code: e.code });
+      if (e.code === 'TradingDurationNotAllowed') this.scanner.rejectSpec(c.symbol,c.spec);
+      this._block(e.code === 'TradingDurationNotAllowed' ? 'unsupported_duration' :
+        e.code === 'RateLimit' ? 'broker_rate_limit' : ['Timeout','Disconnected'].includes(e.code) ? 'connection_interrupted' :
+        'broker_request_' + (/^[a-zA-Z]{1,48}$/.test(e.code || '') ? e.code : 'failed'), { key: c.key, code: e.code });
       if (wnd) wnd.closed = true;
       if (e.code === 'InsufficientBalance') this.stop('room');
       if (role === 'manual') throw e;
@@ -703,6 +736,7 @@ export class Engine extends Emitter {
   onPoc(trade, poc) {
     if (trade.status !== 'open') return;
     if (!trade.contract_id) { trade._pendingPoc = poc; return; } // stream beat the buy reply
+    if (poc.contract_id != null && String(poc.contract_id) !== String(trade.contract_id)) return;
     if (poc.entry_spot != null) trade.entry_spot = poc.entry_spot;
     const done = poc.is_sold === 1 || poc.is_sold === true || poc.is_sold === '1'
       || ['won', 'lost', 'sold'].includes(String(poc.status || '').toLowerCase())
@@ -863,8 +897,11 @@ export class Engine extends Emitter {
     const pending = this.ledger.open().filter((t) => t.account_type === this.conn.type && t.account_id === this.conn.account?.account_id && t.contract_id);
     try {
       const pf = await sock.send({ portfolio: 1 });
-      const live = new Set((pf.portfolio?.contracts || []).map((c) => String(c.contract_id)));
+      if (sock !== this.conn.socket || !Array.isArray(pf.portfolio?.contracts)) throw new Error('Portfolio unavailable');
+      const live = new Set(pf.portfolio.contracts.map((c) => String(c.contract_id)));
       for (const t of pending) {
+        if (sock !== this.conn.socket) return;
+        if (t.status !== 'open' || (!live.has(String(t.contract_id)) && settledCopy(t,this.ledger.byId.get(t.id)))) continue;
         this.open.set(String(t.contract_id), t);
         this.ours.add(String(t.contract_id));
         if (live.has(String(t.contract_id))) {

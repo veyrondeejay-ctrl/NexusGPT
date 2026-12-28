@@ -468,8 +468,13 @@ function nexusLines(g, { c, data, off, left, right, top, bot, cw, Y, W, now, MON
 function primeStrip() {
   const primes = [...E.shots.values()].filter((s) => s.state === 'PRIME').sort((a, b) => b.score - a.score);
   const p = primes[0];
-  paint('prime', p ? `<span class="badge PRIME">PRIME</span><b>${esc(p.name || p.epic)} · ${p.mode} ${p.dirTxt}</b><span class="muted">${fmt(p.rr, 1)}R after spread · score ${p.score} · break-even ${fmt(p.breakevenP * 100, 0)}%</span><button class="btn sm" data-goto="${esc(p.epic)}" type="button" style="margin-left:auto">View</button>`
-    : isAdmin() ? `<span class="muted">No PRIME opportunity right now — Nexus is waiting for aligned structure, a good location and confirmed momentum. ${E.summary().retest} market(s) waiting for a retest, ${E.summary().conflict} in timeframe conflict.</span>` : '<span class="muted">Scanning the markets…</span>');
+  const sc = vps.metrics?.scalp;
+  const mismatch = sc && (sc.enabled !== !!E.s.modes.SCALP || sc.quick !== !!E.s.quickScalp);
+  const status = sc ? (sc.enabled ? 'Server scalping · '+sc.scanned+'/'+sc.open+' open markets scanned · '+sc.leading : 'Server scalp entries off') :
+    vps.active ? 'Checking Server scalping status' : E.s.quickScalp && !E.s.modes.SCALP ? 'Quick exits selected · enable Scalping for entries' : '';
+  const note = isAdmin() && status ? '<span class="muted">'+esc(status)+(mismatch?' · Settings differ. Check positions before stopping and starting the Server to apply changes.':'')+'</span>' : '';
+  paint('prime', note + (p ? `<span class="badge PRIME">PRIME</span><b>${esc(p.name || p.epic)} · ${p.mode} ${p.dirTxt}</b><span class="muted">${fmt(p.rr, 1)}R after spread · score ${p.score} · break-even ${fmt(p.breakevenP * 100, 0)}%</span><button class="btn sm" data-goto="${esc(p.epic)}" type="button" style="margin-left:auto">View</button>`
+    : isAdmin() ? `<span class="muted">No PRIME opportunity right now — Nexus is waiting for aligned structure, a good location and confirmed momentum. ${E.summary().retest} market(s) waiting for a retest, ${E.summary().conflict} in timeframe conflict.</span>` : '<span class="muted">Scanning the markets…</span>'));
 }
 
 function renderStats() {
@@ -735,6 +740,10 @@ document.addEventListener('change', (e) => {
   if (t.dataset.risk) E.saveSettings({ riskPct: { ...E.s.riskPct, [t.dataset.risk]: Math.max(0.05, Math.min(5, Number(t.value))) } });
   if (t.dataset.mgr) E.saveSettings({ manager: { ...E.s.manager, [t.dataset.mgr]: Number(t.value) } });
   if (t.dataset.flag) E.saveSettings({ [t.dataset.flag]: t.value === '1' });
+  if (t.dataset.mode === 'SCALP' || t.dataset.flag === 'quickScalp') {
+    if (vps.active) toast('Saved for the next Server start. Check positions before restarting.', 'warn');
+    else if (E.s.quickScalp && !E.s.modes.SCALP) toast('Turn on Scalping to scan for scalp entries.', 'warn');
+  }
   if (t.dataset.pyr) E.saveSettings({ pyramid: { ...E.s.pyramid, on: t.value === '1' } });
   if (t.dataset.sets) E.saveSettings({ [t.dataset.sets]: t.value });
   if (t.dataset.set === 'turboEveryS') t.value = Math.max(15, Number(t.value) || 30);

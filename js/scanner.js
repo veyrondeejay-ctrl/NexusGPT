@@ -314,7 +314,7 @@ export class Scanner extends Emitter {
     const now = Date.now();
     let target = null;
     const epoch = this.quoteEpoch, source = this.quoteSource;
-    const pool = () => choosePooled(this.specs, this.market.symbols.map(x=>x.symbol), (sym,type)=>this.market.supports(sym,type), this.specPayouts,this.quoteFail,now,PAYOUT_TTL_MS,this.quoteCursor);
+    const pool = () => choosePooled(this.specs, this.market.symbols.map(x=>x.symbol), (sym,type,spec)=>this.market.supports(sym,type) && !this.unsupported.has(sym+'|'+spec.key), this.specPayouts,this.quoteFail,now,PAYOUT_TTL_MS,this.quoteCursor);
     if (++this.quoteRound % 3 === 0) target = pool();
     // Accumulator bands: one quote per market × growth rate.
     const growths = [...new Set(this.specs.filter((x) => x.family === 'accu').map((x) => x.growth))];
@@ -367,12 +367,19 @@ export class Scanner extends Emitter {
     } catch (e) {
       if (epoch !== this.quoteEpoch || sock !== this.quoteSocket()) return;
       this.quoteHealth.failed++; this.quoteHealth.lastFailureAt=Date.now(); this.quoteHealth.failure=String(e.code||e.name||'quote_error').slice(0,80);
-      if (['ContractBuyValidationError', 'OfferingsValidationError', 'InputValidationFailed', 'ContractCreationFailure'].includes(e.code) || /not offered|not available|invalid/i.test(e.message)) {
-        this.unsupported.add(k);
+      if (e.code === 'TradingDurationNotAllowed' || /not offered/i.test(e.message)) {
+        this.rejectSpec(target.symbol,target.spec);
         log.info('scanner', `${target.symbol} ${target.spec.label} is not offered — skipped`, { code: e.code });
       } else log.debug('scanner', `Quote ${k} failed: ${e.message}`);
       this.quoteFail.set(k, Date.now() + 30000);
     } finally { this._quoting = false; }
+  }
+
+  rejectSpec(symbol,spec) {
+    const key = symbol+'|'+spec.key;
+    this.unsupported.add(key);
+    this.cands.delete(key);
+    for (const [id,c] of this.stratCands) if (c.symbol===symbol && c.spec.key===spec.key) this.stratCands.delete(id);
   }
 
   // Read the accumulator band from a live quote (no trade is placed).

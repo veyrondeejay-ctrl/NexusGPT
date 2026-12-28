@@ -1,3 +1,4 @@
+import { entryFilter } from './runtime-health.js';
 // Settings: stored per device, validated on every change.
 import { DEFAULT_SETTINGS, MIN_STAKE } from './config.js';
 import { Emitter } from './util.js';
@@ -77,12 +78,14 @@ export function sanitize(s) {
   for (const k of ['tradePopups', 'turbo', 'turboFree', 'reviewLowCut', 'burstOn', 'aiReview', 'seedHistory', 'probation', 'probationOnReal', 'rotateAfterLoss', 'profitLock', 'recoveryEnabled', 'sounds', 'hideBalances', 'keepAwake', 'mktJump', 'mktStep', 'strategiesOn', 'smartStake', 'strategyProof']) o[k] = !!o[k];
   o.displayName = String(o.displayName || '').slice(0, 40);
   o.deviceLabel = String(o.deviceLabel || '').slice(0, 40);
+  o.entryFilter = entryFilter(o.entryFilter);
+  o.turboFree = o.entryFilter === 'free';
   if (o.turbo) o.aiReview = true; // Turbo on means the AI is on
   return o;
 }
 
 // Fields that change trading behaviour — hashed into every trade record.
-export const TRADING_KEYS = ['stake', 'takeProfit', 'stopLoss', 'maxConcurrent', 'burstOn', 'burstMax', 'minProfitPct', 'signalFloor', 'minEdgePct', 'proofMinTrades', 'proofWindow', 'proofConfidence', 'probation', 'probationMinTrades', 'probationBudget', 'probationStrikes', 'probationPerHour', 'probationOnReal', 'rotateAfterLoss', 'rotateMode', 'cooldownSec', 'lossStreakStop', 'maxTradesPerSession', 'profitLock', 'trailStart', 'trailKeepPct', 'recoveryEnabled', 'recoveryMode', 'recoveryMultiplier', 'recoveryMaxSteps', 'families', 'riseFallDurations', 'digitDuration', 'digitDurations', 'mktJump', 'mktStep', 'strategiesOn', 'strategies', 'strategyEdgePct', 'smartStake', 'smartStakePct', 'smartTargetPct', 'smartStopPct', 'accuGrowths', 'accuTps', 'accuStake', 'seedHistory', 'seedPages', 'confirmTrades', 'turbo', 'turboFree', 'reviewLowCut', 'aiReview', 'turboEngine', 'groqDailyTokens', 'strategyProof', 'dailyLossLimit'];
+export const TRADING_KEYS = ['entryFilter', 'stake', 'takeProfit', 'stopLoss', 'maxConcurrent', 'burstOn', 'burstMax', 'minProfitPct', 'signalFloor', 'minEdgePct', 'proofMinTrades', 'proofWindow', 'proofConfidence', 'probation', 'probationMinTrades', 'probationBudget', 'probationStrikes', 'probationPerHour', 'probationOnReal', 'rotateAfterLoss', 'rotateMode', 'cooldownSec', 'lossStreakStop', 'maxTradesPerSession', 'profitLock', 'trailStart', 'trailKeepPct', 'recoveryEnabled', 'recoveryMode', 'recoveryMultiplier', 'recoveryMaxSteps', 'families', 'riseFallDurations', 'digitDuration', 'digitDurations', 'mktJump', 'mktStep', 'strategiesOn', 'strategies', 'strategyEdgePct', 'smartStake', 'smartStakePct', 'smartTargetPct', 'smartStopPct', 'accuGrowths', 'accuTps', 'accuStake', 'seedHistory', 'seedPages', 'confirmTrades', 'turbo', 'turboFree', 'reviewLowCut', 'aiReview', 'turboEngine', 'groqDailyTokens', 'strategyProof', 'dailyLossLimit'];
 
 class Settings extends Emitter {
   constructor() {

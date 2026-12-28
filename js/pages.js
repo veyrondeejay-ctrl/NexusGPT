@@ -1,3 +1,4 @@
+import { slots as slotSnapshot, ENTRY_FILTERS } from './runtime-health.js';
 import {learningReport,quoteCoverage} from './learning-report.js';
 import {validSettlement,needsSettlementReview} from './settlement-time.js';
 import {shared} from './shared.js';
@@ -152,7 +153,7 @@ const dashboard = {
 // Broadcast-style telemetry strip: one line of live system status.
 function telemetryStrip(c) {
   const sum = c.scanner.summary(), m = c.market.health();
-  const open = c.engine.remote?.metrics?.open ?? c.engine.open.size, max = c.settings.get().maxConcurrent;
+  const {free,max} = slotSnapshot(c.engine,c.settings.get().maxConcurrent);
   const conn = c.conn.connected ? (c.engine.reconciled ? 'Connected' : 'Checking contracts') : c.conn.state === 'reconnecting' ? 'Reconnecting' : 'Not linked';
   const env = c.SIM ? 'Simulator' : c.conn.connected ? (c.conn.type === 'real' ? 'Real' : 'Demo') : '—';
   const cell = (k, v, cls = '') => `<div class="pw-cell ${cls}"><span>${k}</span><b>${v}</b></div>`;
@@ -162,7 +163,7 @@ function telemetryStrip(c) {
     ${cell('Account', c.conn.account ? esc(maskId(c.conn.account.account_id)) : '—')}
     ${cell('Markets', `${m.ready}/${m.markets} ready`)}
     ${cell('Signals', `${sum.ready} ready · ${sum.probation} prob.`)}
-    ${cell('Slots', `${max - open}/${max} free`)}
+    ${cell('Slots', `${free}/${max} free`)}
     ${cell('Entry gate', `${sum.confidence}%${(c.conn.type === 'real' ? s0(c).probationOnReal : s0(c).probation) ? ' + trial' : ''}`, 'hl')}
     ${cell('Continuity', c.engine.remote?.active ? 'Server' : c.cockpit.isOpen ? 'Cockpit' : c.keep.wakeLock ? 'Awake lock' : 'Tab')}
   </div>`;
@@ -265,7 +266,7 @@ function aiPanel(c) {
         ${Number.isFinite(a.used)?'<div class="pw-dr">'+a.used.toLocaleString()+' tokens today</div>':''}
         <div class="pw-prog mini"><div class="pw-track"><i style="width:${progress}%"></i></div><div class="pw-status">${esc(a.text)}</div></div></div>`;
     });
-    return head + '<div class="pw-mode">Server · '+esc(E.remote.state)+'</div><div class="pw-drivers">'+cards.join('')+'</div>'+learnLine;
+    return head + '<div class="pw-mode">Server · '+esc(E.remote.state)+(E.remote.metrics?.entryFilter?' · '+esc(ENTRY_FILTERS[E.remote.metrics.entryFilter]):'')+'</div><div class="pw-drivers">'+cards.join('')+'</div>'+learnLine;
   }
   if (!cfg.configured) return `${head}<p class="cap keep">No AI is reachable right now — Engine only.</p>`;
   if (!aiOn) return `${head}<p class="cap"><b>Engine only</b>: Nexus trades its proven setups by itself and makes no AI calls. <b>Reviewer</b>: the AI (${brainTxt}) checks each trade Nexus is about to place. <b>Turbo</b>: the AIs may also add their own picks — only from setups that passed the same proof checks.</p>`;
@@ -285,7 +286,7 @@ function aiPanel(c) {
     const lane = split ? E.lane?.(k) : null;
     const src = lane?.ai || E.ai;
     const lat = src && (src.brain === k || src.brain === 'both') ? src.latencyMs : null;
-    const status = !has ? 'No key' : !h ? 'Ready' : h.ok ? `Answering · ${Math.round((Date.now() - h.at) / 1000)} s ago` : short(h.err);
+    const status = !has ? 'No key' : !h ? 'Ready' : h.ok ? `Answering · ${Math.round((Date.now() - h.at) / 1000)} s ago` : short(h.reason || h.err);
     const used = groqPace.used(), budget = s.groqDailyTokens || 540000;
     return `<div class="pw-driver ${tone}"><div class="pw-dh"><i class="led"></i><b>${k === 'jev' ? 'Jev' : k === 'gemini' ? 'Gemini AI' : 'Groq'}</b><span>${k === 'jev' ? 'TypeSafe' : k === 'gemini' ? 'Flash' : 'gpt-oss'}</span>${lat ? `<em>${(lat / 1000).toFixed(2)}s</em>` : ''}</div>
       <div class="pw-dr">${role}</div><div class="pw-ds" title="${esc(h?.err || '')}">${esc(status)}</div>
@@ -374,10 +375,10 @@ async function onLinkClick(e, c) {
 
 function slotsCard(c) {
   const s = c.settings.get();
-  const open = [...c.engine.open.values()];
+  const {rows:open,count,free,max} = slotSnapshot(c.engine,s.maxConcurrent);
   const rows = open.map((t) => `<tr><td class="symc">${symIcon(t.symbol)}${esc(t.symbol)}</td><td><span class="typechip">${typeIcon(t)}${esc(t.label)}</span></td><td>${originBadge(t.origin)} <span class="dim adm-only">${esc(roleLabel(t.role))}</span></td><td class="num">${money(t.stake)}</td><td class="num">${money(t.payout)}</td><td class="num">${timeHMS(Date.parse(t.placed_at))}</td></tr>`).join('');
-  return `<div class="head"><div><div class="lbl">Live contract slots</div><h3>${open.length ? `${open.length} open contract${open.length > 1 ? 's' : ''}` : `No open ${c.conn.type} contract`}</h3></div><span class="chip">${s.maxConcurrent - open.length} available</span></div>
-    ${open.length ? `<div class="table-wrap"><table><thead><tr><th>Market</th><th>Trade</th><th>Role</th><th class="num">Stake</th><th class="num">Payout</th><th class="num">Placed</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="cap keep">Up to ${s.maxConcurrent} contracts can run together. Manual trades use the next free slot.</p>`}`;
+  return `<div class="head"><div><div class="lbl">Live contract slots</div><h3>${count === null ? 'Checking Server' : count ? `${count} open contract${count > 1 ? 's' : ''}` : `No open ${c.conn.type} contract`}</h3></div><span class="chip">${free} available</span></div>
+    ${open.length ? `<div class="table-wrap"><table><thead><tr><th>Market</th><th>Trade</th><th>Role</th><th class="num">Stake</th><th class="num">Payout</th><th class="num">Placed</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="cap keep">${count !== 0 ? 'Waiting for Server contract details' : 'Contract limit · '+max}</p>`}`;
 }
 
 // ---------------------------------------------------------------- scanner
@@ -587,6 +588,11 @@ function renderAutomation(el, c) {
         <div class="grid g2" style="margin-top:10px">${numField(s, 'trailStart', 'Start protecting at (+$)')}${numField(s, 'trailKeepPct', 'Keep this % of the peak', 'e.g. 60 → peak +$5 locks +$3', '1')}</div>
       </div>
       <div class="card adm-only"><div class="head"><div><div class="lbl">Entry rules</div><h3>What Nexus is allowed to buy</h3></div></div>
+        <div class="field"><label for="f-entryFilter">Automatic entries</label>
+          <select class="input" id="f-entryFilter" data-set="entryFilter">${Object.entries(ENTRY_FILTERS).map(([key,label])=>`<option value="${key}" ${s.entryFilter===key?'selected':''}>${label}</option>`).join('')}</select>
+          <small>${({proven:'Requires current proof and a verified quote, including AI picks and bursts.',all:'Enabled Nexus and Turbo entries, including probation if enabled.',ai:'Only qualified Turbo picks. '+(s.turbo?'Nexus entries are off.':'Turn on Turbo to allow entries.'),nexus:'Nexus selects entries. Your AI review setting still applies.',free:'Experimental. Turbo picks can bypass shadow proof and the minimum payout setting.'})[s.entryFilter]} Manual trades are separate.</small>
+          ${c.engine.remote?.active ? '<small>Server · '+esc(ENTRY_FILTERS[c.engine.remote.metrics?.entryFilter] || 'Filter unconfirmed')+' · Changes apply on a new start, not resume.</small>' : ''}
+        </div>
         <div class="grid g2">
           ${numField(s, 'minProfitPct', 'Minimum win payout (% of stake)', '50 → a $0.35 trade must win at least $0.18', '1')}
           ${numField(s, 'signalFloor', 'Minimum signal strength', '40–95', '1')}
@@ -652,7 +658,7 @@ function renderAutomation(el, c) {
           ${c.turboCfg.jevSource === 'builtin' || c.turboCfg.jevSource === 'server' ? `<div class="field adm-only" style="grid-column:1/-1"><label>Jev key</label><div class="keyok">${c.turboCfg.jevSource === 'server' ? 'Set on the server — nothing to do here.' : 'Built into Nexus (via OpenRouter).'}</div><details class="own" ${c.engine.brainHealth?.jev && !c.engine.brainHealth.jev.ok ? 'open' : ''}><summary>Use your own Jev key — OpenRouter recommended</summary><p class="hint" style="margin:8px 0">Create a key at <b>openrouter.ai</b> → Keys (sk-or-…) and paste it here. Top up with USDC from any exchange if needed — Jev costs about $0.04 per million tokens. TypeSafe console keys and Vercel AI Gateway keys (vck_…) also work.</p><div style="display:flex;gap:8px"><input class="input" id="a-jevkey" type="password" autocomplete="new-password" placeholder="Paste an OpenRouter, TypeSafe or AI Gateway key"><button class="btn sm" id="a-jevsave" type="button">Save</button></div></details></div>` : `<div class="field adm-only" style="grid-column:1/-1"><label for="a-jevkey">Jev key (OpenRouter, TypeSafe or Vercel AI Gateway)</label><div style="display:flex;gap:8px"><input class="input" id="a-jevkey" type="password" autocomplete="new-password" placeholder="${c.turboCfg.jev ? 'Linked on this device — paste a new key to replace it' : 'Paste your AI Gateway key'}"><button class="btn sm" id="a-jevsave" type="button">Save</button></div><span class="hint">Stored encrypted in this browser only. OpenRouter: openrouter.ai → Keys.</span></div>`}
           ${!isAdmin() ? '' : numField(s, 'groqDailyTokens', 'Groq daily token budget', 'Nexus spaces Groq calls to stay under this (free tier ≈ 200,000/day per model; Nexus switches model when one runs dry)', '1000')}
         </div>
-        <p class="cap" style="margin:12px 0 0">Turbo on free rein and burst trading are experiments — switch them on in <a href="#settings">Settings → Experiments</a>.</p>
+        <p class="cap" style="margin:12px 0 0">Burst trading is experimental — switch it on in <a href="#settings">Settings → Experiments</a>.</p>
       </div>
       <div class="card adm-only"><div class="head"><div><div class="lbl">Recovery</div><h3>Martingale settings</h3></div></div>
         ${toggle(s, 'recoveryEnabled', 'Recovery martingale', 'Raise the next stake after a loss to win back losses. Off by default for clean measurement.')}
@@ -873,10 +879,9 @@ function renderSettings(el, c) {
     <div class="card"><div class="head"><div><div class="lbl">Reviewer mode</div><h3>Trade types Nexus sends to the AI</h3></div></div>
       ${toggle(s, 'reviewLowCut', 'Only the types with the smallest house cut', 'In Reviewer mode Nexus trades only Rise/Fall, Even/Odd, Over 3 / Over 4 and Under 6 / Under 5 (the same odds). These lose the least to Deriv\'s cut (about 5–13¢ per $1 in the shadow record). Matches/Differs — the worst, about 30¢ per $1 — accumulators and the Over/Under long shots are left out. Engine only, Turbo and manual trades are not affected.')}
     </div>
-    <div class="card"><div class="head"><div><div class="lbl">${icon('zap')}Experiments</div><h3>Free rein &amp; burst trading</h3></div><span class="chip">Off by default</span></div>
-      <p class="cap keep" style="margin:0 0 10px">Both place more trades. In testing, AI picks on free rein lost about 40¢ of every $1 staked, and bursts multiply whatever a signal does — try them on Demo first and compare on the Performance page before using them on Real.</p>
+    <div class="card"><div class="head"><div><div class="lbl">${icon('zap')}Experiments</div><h3>Burst trading</h3></div><span class="chip">Off by default</span></div>
+      <p class="cap keep">Bursts can repeat an entry while its signal remains active. Choose automatic entries in <a href="#automation">Automation &amp; Risk</a>.</p>
       <div class="stack">
-        ${toggle(s, 'turboFree', 'Turbo on free rein', `With Turbo on, the AI picks from every live signal (not only setups Nexus has proven), places one every round and asks Groq every round. Your stake, stop-loss and trade limits still apply.${c.conn.type === 'real' ? ' <b class="down">You are on the Real account — this uses real money.</b>' : ''}`)}
         ${toggle(s, 'burstOn', 'Burst trading', 'After an entry, Nexus keeps firing on the same setup on the next ticks while it stays live — a proven setup while it is READY, a strategy signal while it is still signalling, an AI pick while its setup still signals. Trial (probation) trades and accumulators never burst.')}
         <div class="grid g2">${numField(s, 'burstMax', 'Burst trades per window', 'Extra trades after the entry (0–5)', '1')}</div>
       </div>
@@ -941,7 +946,7 @@ const learning = {
     const observed=server?.quoteCoverage?'Server':'Browser';
     const metric=(name,value,sub='')=>`<div class="card tight"><div class="lbl">${name}</div><div class="med">${esc(value)}</div><div class="cap">${esc(sub)}</div></div>`;
     paint('lc-coverage',metric('Shadow setups',q.total,observed+' snapshot'+(server?.quoteSnapshotAt?' · '+new Date(server.quoteSnapshotAt).toLocaleTimeString():''))+metric('Market quotes',q.market,'Current market-specific prices')+metric('Awaiting quote',q.estimated,'Estimates are not verified')+metric('Proof gate passed',q.ready,'Evidence, not guaranteed outcomes'));
-    const h=server?.quoteHealth||c.scanner.quoteHealth||{}, providers=server?.ai||Object.entries(c.engine.brainHealth||{}).map(([key,v])=>({key,ok:v?.ok,at:v?.at,text:v?.ok===false?'Last call failed':v?.ok?'Answered':'No recent answer'}));
+    const h=server?.quoteHealth||c.scanner.quoteHealth||{}, providers=server?.ai||Object.entries(c.engine.brainHealth||{}).map(([key,v])=>({key,ok:v?.ok,at:v?.at,text:v?.ok===false?(v.reason||'Last call failed'):v?.ok?'Answered':'No recent answer'}));
     paint('lc-health',`<p class="cap">Quote successes: ${h.success||0} · failures: ${h.failed||0} · last success: ${h.lastSuccessAt?esc(new Date(h.lastSuccessAt).toLocaleTimeString()):'not observed'} · last failure: ${esc(h.failure||'none observed')} · source: ${observed}</p><div class="table-wrap"><table><thead><tr><th>Provider</th><th>Latest response</th><th>State</th></tr></thead><tbody>${providers.map(a=>`<tr><td>${esc(a.key)}</td><td>${a.at?esc(new Date(a.at).toLocaleTimeString()):'—'}</td><td>${esc(a.text||'Unknown')}</td></tr>`).join('')}</tbody></table></div>`);
     const reports=learningReport(c.ledger.trades,learnAccount);
     const table=(title,rows,currency)=>`<div class="card" style="margin-top:12px"><h3>${title}</h3><div class="table-wrap"><table><thead><tr><th>Group</th><th class="num">Settled</th><th class="num">Win %</th><th class="num">Net (${esc(currency)})</th><th class="num">Return/stake</th><th>Sample</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.key)}</td><td class="num">${r.n}</td><td class="num">${r.win==null?'—':pct(r.win)}</td><td class="num ${plCls(r.net)}">${r.net.toFixed(2)}</td><td class="num">${r.roi==null?'—':pct(r.roi)}</td><td>${r.n<30?'Small sample':'Historical only'}</td></tr>`).join('')}</tbody></table></div></div>`;
@@ -954,7 +959,8 @@ export const PAGES = { dashboard, scanner, manual, automation, performance: perf
 export function cockpitHTML(c) {
   const E = c.engine, rs = displaySession(E), s = c.engine.s, now = Date.now();
   const pl = rs?.sessionPL || 0, w = rs?.wins ?? (E.remote?.active?'—':0), l = rs?.losses ?? (E.remote?.active?'—':0), real = c.conn.type === 'real' && c.conn.connected;
-  const open = c.ledger.trades.filter((t) => t.status === 'open').slice(-4).reverse();
+  const snap = slotSnapshot(c.engine,c.settings.get().maxConcurrent);
+  const open = snap.rows.slice(-4).reverse();
   const recent = c.ledger.trades.filter((t) => t.status !== 'open').slice(-6).reverse();
   // Session P/L drawn between the stop (left) and the target (right); the centre line is break-even.
   const span = Math.max(1, (+s.takeProfit || 0) + (+s.stopLoss || 0));
@@ -980,7 +986,7 @@ export function cockpitHTML(c) {
       <div><span class="k">Balance</span><b>${c.conn.balance == null ? '—' : hb(c, c.conn.balance)}</b></div>
       <div><span class="k">W / L</span><b><em class="up">${w}</em><i>/</i><em class="down">${l}</em></b></div>
       <div><span class="k">Win rate</span><b>${Number(w + l) ? Math.round((100 * w) / (w + l)) + '%' : '—'}</b></div>
-      <div><span class="k">Open</span><b>${E.open.size}<i>/${s.maxConcurrent}</i></b></div>
+      <div><span class="k">Open</span><b>${snap.count ?? '—'}<i>/${snap.max}</i></b></div>
     </section>
     <section class="ck2-lanes">${lanes}</section>
     <section class="ck2-list"><div class="k">${open.length ? 'On track' : 'Last results'}</div>
